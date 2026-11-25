@@ -89,7 +89,7 @@ click('#nav .nav-item[data-page="rating"]');
 assert(txt('#pageTitle')==='星级管理'&&txt('#content').includes('星级管理'),'V7 rating renamed to 星级管理');
 assert(doc.querySelector('.rn-card')&&doc.querySelector('.dm-card'),'V7 rating keeps notice + demotion sections');
 assert(!doc.querySelector('#ratingSearch')&&!doc.querySelector('#ratingStudent')&&!doc.querySelector('#autoMetrics')&&!doc.querySelector('#scorePanel'),'V7 first two modules hidden');
-assert(txt('#content').includes('触及的降星条件'),'V7 demotion cards list explicit trigger conditions');
+assert(txt('#content').includes('该学生触及降星条件'),'V7 demotion cards list explicit trigger conditions');
 assert(doc.querySelectorAll('input[type=range][data-m]').length===0,'no manual sliders in rating');
 assert(!doc.querySelector('#btnConfirmStar'),'no manual confirm button');
 console.log('✓ V7 rating renamed + simplified to notice / demotion');
@@ -290,7 +290,7 @@ const v4Row=doc.querySelector('#dashTableWrap tbody tr');
 assert(v4Row&&/\d+\/\d+/.test(v4Row.children[3].textContent)&&/\d+\/\d+/.test(v4Row.children[4].textContent),'V4 attendance + homework cells are fractions');
 const stu0=v4Row.querySelector('.person-name').textContent.trim();
 const prog0=v4Row.querySelector('.person-sub').textContent.split('·')[0].trim();
-const mgr0=doc.querySelector('.mgr-card tbody tr td:first-child b').textContent.trim();
+const mgr0=doc.querySelector('.mgr-card tbody tr td:nth-child(2) b').textContent.trim();
 assert(txt('.dash-total').includes('已到课次')&&txt('.dash-total').includes('作业已完成'),'V4 dashboard summary uses counts');
 assert(/\.dash-view \.prog\{width:34px/.test(css),'V4 dashboard progress bars shortened');
 assert(/\.dash-view \.person-name\{white-space:nowrap/.test(css),'V4 student name kept on one line');
@@ -650,7 +650,7 @@ assert(/\.hrs-toolbar\{/.test(css7),'V7 hours toolbar style exists');
 click('#nav .nav-item[data-page="rating"]');
 assert(txt('#pageTitle')==='星级管理'&&txt('#content').includes('星级管理'),'V7 rating page title renamed');
 assert(doc.querySelector('.rn-card')&&doc.querySelector('.dm-card')&&!doc.querySelector('#ratingStudent')&&!doc.querySelector('#autoMetrics'),'V7 only notice + demotion modules');
-assert(txt('.dm-card').includes('触及的降星条件'),'V7 demotion lists explicit hit conditions');
+assert(txt('.dm-card').includes('该学生触及降星条件'),'V7 demotion lists explicit hit conditions');
 assert(/累计缺勤|作业未按时提交|连续缺课|出勤率偏低/.test(txt('.dm-card')),'V7 demotion hits quantify absences / homework misses');
 assert(/\.dm-hits\{/.test(css7),'V7 demotion hits style exists');
 /* ④ 内部管理板块保留（质检 + 学管绩效） */
@@ -952,6 +952,29 @@ click('#memoFilters [data-memofilter="week"]');
 assert(doc.querySelector('#memoFilters [data-memofilter="week"]').classList.contains('active'),'V15 memo urgency filter works');
 click('#memoFilters [data-memofilter="all"]');
 console.log('✓ V15 centered demotion cards + archive text cleanup + 总分 wording + memo list/calendar');
+
+/* 22. V16：学管组别 / 完整年月日 / 降星审批卡片层级重做 */
+const css16=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
+click('#nav .nav-item[data-page="dashboard"]');
+const mgrHead16=txt('.mgr-card thead');
+assert(mgrHead16.includes('组别')&&mgrHead16.indexOf('组别')<mgrHead16.indexOf('学管'),'V16 group column sits before manager');
+const mgrBody16=txt('.mgr-card tbody');
+assert(doc.querySelectorAll('.mgr-group').length>=3&&['程程组','晓云组','聪聪组'].every(g=>mgrBody16.includes(g)),'V16 three manager groups shown');
+/* 档案考期 / 开课通知显示年月日 */
+click('#nav .nav-item[data-page="students"]');
+click('#stuBody tr');
+const fields16=[...doc.querySelectorAll('#modalBody .sa-fields > div')].map(x=>x.textContent);
+const exam16=fields16.find(x=>x.includes('考期')), notice16=fields16.find(x=>x.includes('开课通知'));
+assert(exam16&&/\d{4}-\d{2}-\d{2}/.test(exam16)&&notice16&&/\d{4}-\d{2}-\d{2}/.test(notice16),'V16 exam date + start notice show full year-month-day');
+click('#modalClose');
+/* 降星审批新视觉层级 */
+click('#nav .nav-item[data-page="rating"]');
+assert(doc.querySelectorAll('.dm-avatar').length>0&&doc.querySelectorAll('.dm-stu-head').length>0,'V16 demotion cards have avatar header');
+assert(doc.querySelectorAll('.dm-alert.warn').length>0&&doc.querySelectorAll('.dm-alert.ok').length>0,'V16 conditional alert and execution boxes rendered');
+assert(doc.querySelectorAll('.dm-hit-ico svg').length>0&&doc.querySelectorAll('.dm-step-label small').length>0,'V16 hit icons + current-step marker rendered');
+assert(doc.querySelectorAll('.dm-side-head').length>0&&doc.querySelectorAll('.dm-state').length>0&&doc.querySelectorAll('.dm-action').length>0,'V16 right-side status pills + primary action');
+assert(/\.dm-action\.act-green/.test(css16)&&/\.mgr-group\.g1/.test(css16),'V16 stage-action and group styles exist');
+console.log('✓ V16 manager groups + full dates + demotion card visual hierarchy');
 
 console.log('\n===== ERRORS ('+errors.length+') =====');
 errors.forEach(e=>console.log('✗',e));

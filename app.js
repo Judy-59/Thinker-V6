@@ -157,6 +157,8 @@ function defaultTaskModules(){
 /* ---------- 辅助 ---------- */
 function today(){ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
 function fmtDate(s){ if(!s)return '-'; const p=String(s).split('-'); return p.length>=3?`${+p[1]}/${+p[2]}`:String(s); }
+/* 需要完整年月日的场景（考期 / 开课通知）统一走这里 */
+function fmtFullDate(s){ if(!s)return '—'; const p=String(s).split('-'); return p.length>=3?`${p[0]}-${p[1]}-${p[2]}`:String(s); }
 function daysUntil(a){ if(!a)return 9999; return Math.ceil((new Date(String(a).slice(0,10)+'T00:00:00')-new Date(today()+'T00:00:00'))/86400000); }
 function daysIn(a){ return Math.max(0, daysUntil(a)); }
 function isPast(a){ return daysUntil(a)<0; }
@@ -550,6 +552,14 @@ const DM_STATUS={
 };
 /* 五步流程：触发（不直接降）→ 学管计划 → 主管确认执行动作 → 执行期到学管写反馈 → 主管确认是否降星 */
 const DM_STEPS=['触发降星','学管学习管理计划','主管确认执行动作','执行期到·学管写反馈','主管确认是否降星'];
+/* V16 视觉层级：每个阶段对应的头像色 / 状态标签 / 主操作按钮 */
+const DM_STAGE={
+  plan    :{avatar:'green',tone:'green',badge:'待写学习计划',      btn:'写学习计划',   hint:'提交后自动流转至「主管确认执行动作」'},
+  review  :{avatar:'blue', tone:'blue', badge:'待主管确认执行动作', btn:'确认执行动作', hint:'主管确认后进入执行期，等待学管反馈'},
+  feedback:{avatar:'blue', tone:'green', badge:'待执行反馈',        btn:'填写执行反馈', hint:'填写执行反馈后流转至「主管确认是否降星」'},
+  decide  :{avatar:'purple',tone:'purple',badge:'待确认降星',       btn:'确认是否降星', hint:'主管确认前学生星级保持不变'},
+  done    :{avatar:'gray', tone:'soft',  badge:'已结案',            btn:'查看流程',     hint:'工单已归档'}
+};
 const DM_DAYS=[7,14,30];
 let starRole='manager', noticeFilter='all';
 let qaMgr='all', qaQ='', perfMgr='all';
@@ -878,7 +888,7 @@ function nextNodeText(s){
   const nodes=cs.flatMap(c=>c.nodes.filter(n=>!n.done).map(n=>({...n,comp:c.name}))).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
   if(nodes.length) return `${trim2(nodes[0].n,8)} · ${fmtDate(nodes[0].date)}`;
   if(isProject(s)) return s.nextHomework?trim2(s.nextHomework,12):'—';
-  return s.examDate?`考试 ${fmtDate(s.examDate)}`:'—';
+  return s.examDate?`考试 ${fmtFullDate(s.examDate)}`:'—';
 }
 function noStudents(msg='当前筛选下暂无学生',colspan=9){ return `<tr><td colspan="${colspan}" style="text-align:center;color:var(--ink3);padding:30px">${msg}</td></tr>`; }
 function followUpItems(){
@@ -918,6 +928,10 @@ function personCell(s,extra=''){
    PAGE RENDERERS
    ============================================================ */
 /* V5 学管服务数据：当前服务人数 / 当月新签 / 当月结项 + 名单导出 */
+/* V16：学管归属组别（未匹配的学管按展示顺序轮流归入三组，保证名单导出仍可追溯） */
+const MANAGER_GROUPS=[['李老师','程程组'],['王老师','晓云组'],['张老师','聪聪组']];
+const MANAGER_GROUP_ORDER=['程程组','晓云组','聪聪组'];
+function groupOfManager(mgr,idx){ return (MANAGER_GROUPS.find(x=>x[0]===mgr)||[])[1]||MANAGER_GROUP_ORDER[(idx||0)%MANAGER_GROUP_ORDER.length]; }
 function managerStats(){
   const map=new Map();
   state.students.forEach(s=>{
@@ -928,26 +942,30 @@ function managerStats(){
     if(isThisMonth(s.signDate))o.newSign++;
     if(s.serviceStatus==='正常结项'&&isThisMonth(s.endDate))o.ended++;
   });
-  return [...map.values()].sort((a,b)=>b.serving-a.serving);
+  const rows=[...map.values()].sort((a,b)=>b.serving-a.serving);
+  rows.forEach((o,i)=>{o.group=groupOfManager(o.manager,i);});
+  return rows;
 }
 function renderManagerPanel(){
   const rows=managerStats().map(o=>`<tr>
+    <td><span class="mgr-group g${MANAGER_GROUP_ORDER.indexOf(o.group)+1}">${saEsc(o.group)}</span></td>
     <td><b>${saEsc(o.manager)}</b></td>
     <td class="mgr-num">${o.serving}</td><td class="mgr-num">${o.newSign}</td><td class="mgr-num">${o.ended}</td>
     <td><button class="btn btn-ghost btn-sm" data-exportmgr="${saEsc(o.manager)}">导出名单 →</button></td></tr>`).join('');
   return `<div class="card mgr-card">
-    <div class="sec-head"><div class="sec-title">学管服务数据 <span class="hint">按学管汇总 · 本月口径</span></div>
+    <div class="sec-head"><div class="sec-title">学管服务数据 <span class="hint">按组别 · 学管汇总 · 本月口径</span></div>
       <button class="btn btn-primary btn-sm" data-exportmgr="__all__">一键导出全部名单</button></div>
-    <div style="overflow-x:auto"><table class="tbl"><thead><tr><th>学管</th><th>当前服务人数</th><th>当月新签学生数</th><th>当月结项学生数</th><th>学生名单</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div style="overflow-x:auto"><table class="tbl"><thead><tr><th>组别</th><th>学管</th><th>当前服务人数</th><th>当月新签学生数</th><th>当月结项学生数</th><th>学生名单</th></tr></thead><tbody>${rows}</tbody></table></div>
     <div class="mgr-foot">当前服务人数 = 服务状态「服务中」；当月新签 / 结项按签约、结项日期归属月份统计。</div>
   </div>`;
 }
 function exportManagerRoster(mgr){
   const all=state.students.slice().sort(compareStudents);
   const list=mgr==='__all__'?all:all.filter(s=>(s.manager||'未分配')===mgr);
-  const head=['学管','学生','竞赛线','班级','服务状态','签约日期','结项日期','开课通知时间'];
+  const head=['组别','学管','学生','竞赛线','班级','服务状态','签约日期','结项日期','开课通知时间'];
   const esc=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
-  const csv='\uFEFF'+[head,...list.map(s=>[s.manager,s.name,s.program,s.className,s.serviceStatus,s.signDate,s.endDate,s.startNotice].map(esc))].map(r=>r.join(',')).join('\r\n');
+  const gmap={}; managerStats().forEach(o=>{gmap[o.manager]=o.group;});
+  const csv='\uFEFF'+[head,...list.map(s=>[gmap[s.manager]||'—',s.manager,s.name,s.program,s.className,s.serviceStatus,s.signDate,s.endDate,s.startNotice].map(esc))].map(r=>r.join(',')).join('\r\n');
   downloadBlob(csv,`学管服务名单_${mgr==='__all__'?'全部':mgr}_${today()}.csv`,'text/csv;charset=utf-8');
   toast(`已导出 ${list.length} 位学生名单`);
 }
@@ -1121,38 +1139,70 @@ function renderRatingNoticeSection(){
 }
 function dmFlowHTML(d){
   const cur=(DM_STATUS[d.status]||DM_STATUS.plan).step;
-  return `<div class="dm-flow">${DM_STEPS.map((x,i)=>`<span class="dm-step ${i+1<cur?'on':''} ${i+1===cur?'cur':''}"><i>${i+1<cur?'✓':i+1}</i>${x}</span>`).join('<em>›</em>')}</div>`;
+  return `<div class="dm-flow flow-${d.status}">${DM_STEPS.map((x,i)=>`<span class="dm-step ${i+1<cur?'on':''} ${i+1===cur?'cur':''}"><i>${i+1<cur?'✓':i+1}</i><span class="dm-step-label">${x}${i+1===cur?'<small>当前环节</small>':''}</span></span>`).join('')}</div>`;
 }
 function renderDemotionSection(){
   const all=state.demotions||[];
   const cnt=k=>all.filter(d=>d.status===k).length;
+  const pill=(t,c)=>`<span class="dm-state st-${c}">${t}</span>`;
   const rows=all.slice(0,10).map(d=>{
-    const st=DM_STATUS[d.status]||DM_STATUS.plan;
+    const st=DM_STATUS[d.status]||DM_STATUS.plan, stage=DM_STAGE[d.status]||DM_STAGE.plan;
     const late=!!(d.plan&&daysUntil(d.plan.deadline)<0&&d.status!=='done');
     const planTxt=d.plan?`${d.plan.days} 天 · 截止 ${fmtDate(d.plan.deadline)}${late?' · 已超时':''}`:'待提交';
     const reviewTxt=d.review?(d.review.ok?'执行动作 OK':'已打回重写'):'—';
-    const fbTxt=d.feedback?({good:'明显改善',partial:'部分改善',none:'未达预期'}[d.feedback.result]+' · '+trim2(d.feedback.note,18)):'待填写';
+    const fbResult=d.feedback?({good:'明显改善',partial:'部分改善',none:'未达预期'}[d.feedback.result]||'已反馈'):'';
+    const fbTxt=d.feedback?(fbResult+' · '+trim2(d.feedback.note,18)):'待填写';
     const decTxt=d.decision?(d.decision.result==='approved'?`已降为 ${d.toStar} 星`:'维持原星级'):'—';
+    /* V16：右侧四段状态统一用 pill 表达，避免不同颜色/文案混排造成层级混乱 */
+    const s1=d.plan?(late?pill('已超时','red'):pill('已完成','green')):pill('待提交','amber');
+    const s2=d.review?(d.review.ok?pill('已完成','green'):pill('已打回','red')):pill('待确认','blue');
+    const s3=d.feedback?pill(fbResult,'amber'):(st.step>=4?pill('待提交','amber'):pill('未开始','gray'));
+    const s4=d.decision?pill(d.decision.result==='approved'?'已降星':'维持原星级','green'):(st.step>=5?pill('待确认','purple'):pill('未开始','gray'));
     let ops='';
-    if(d.status==='plan'&&starRole==='manager')ops=`<button class="btn btn-primary btn-sm" data-dm-plan="${saEsc(d.id)}">写学习管理计划</button>`;
-    else if(d.status==='review'&&starRole==='supervisor')ops=`<button class="btn btn-primary btn-sm" data-dm-review="${saEsc(d.id)}">确认执行动作</button>`;
-    else if(d.status==='feedback'&&starRole==='manager')ops=`<button class="btn btn-primary btn-sm" data-dm-feedback="${saEsc(d.id)}">写执行反馈</button>`;
-    else if(d.status==='decide'&&starRole==='supervisor')ops=`<button class="btn btn-primary btn-sm" data-dm-decide="${saEsc(d.id)}">确认是否降星</button>`;
+    if(d.status==='plan'&&starRole==='manager')ops=`<button class="btn dm-action act-${stage.tone}" data-dm-plan="${saEsc(d.id)}">${stage.btn} →</button>`;
+    else if(d.status==='review'&&starRole==='supervisor')ops=`<button class="btn dm-action act-${stage.tone}" data-dm-review="${saEsc(d.id)}">${stage.btn} →</button>`;
+    else if(d.status==='feedback'&&starRole==='manager')ops=`<button class="btn dm-action act-${stage.tone}" data-dm-feedback="${saEsc(d.id)}">${stage.btn} →</button>`;
+    else if(d.status==='decide'&&starRole==='supervisor')ops=`<button class="btn dm-action act-${stage.tone}" data-dm-decide="${saEsc(d.id)}">${stage.btn} →</button>`;
     else if(d.status!=='done')ops=`<span class="dm-wait">等待${({plan:'学管提交计划',review:'主管确认动作',feedback:'学管写执行反馈',decide:'主管确认是否降星'})[d.status]||''}</span>`;
+    /* V16：触发阶段突出红色条件框；执行期突出绿色进度框，两者互斥，层级更清晰 */
+    const hits=dmHits(d), inExec=(st.step>=4&&!!d.plan);
+    const icons=[ICON.chart(14),ICON.file(14),ICON.clock(14)];
+    let alert='';
+    if(inExec){
+      const left=daysUntil(d.plan.deadline);
+      alert=`<div class="dm-alert ok">
+        <div class="dm-alert-head"><b>${ICON.check(14)} 执行期进行中 · ${left>=0?'剩 '+left+' 天':'已结束'}</b><span>请在执行期结束前填写学管反馈</span></div>
+        <div class="dm-alert-body"><div class="dm-hit ok"><span class="dm-hit-ico">${ICON.clock(15)}</span><div><b>计划执行进度</b><em>${saEsc(d.plan.days||0)} 天/期 · 主管记录 · 执行截至 ${fmtDate(d.plan.deadline)}</em></div></div></div>
+      </div>`;
+    }else if(hits.length){
+      alert=`<div class="dm-alert warn">
+        <div class="dm-alert-head"><b>⚠ 该学生触及降星条件 共 ${hits.length} 项</b><span>请据此续写学习管理计划</span></div>
+        <div class="dm-alert-body">${hits.map((h,i)=>`<div class="dm-hit"><span class="dm-hit-ico">${icons[i%icons.length]}</span><div><b>${saEsc(h.label)} <strong>${saEsc(h.value)}</strong></b><em>${saEsc(h.detail)}</em></div></div>`).join('')}</div>
+      </div>`;
+    }else{
+      alert=`<div class="dm-alert neutral"><div class="dm-alert-head"><b>提示</b></div><div class="dm-alert-body">暂无明确量化条件，请结合学生近期表现撰写管理计划。</div></div>`;
+    }
     return `<div class="dm-row">
       <div class="dm-main">
-        <div class="dm-title"><b>${saEsc(d.name)}</b><span class="dm-star-flow">${starBadge(d.fromStar)}<i>→</i>${starBadge(d.toStar)}</span>
-          <span class="tag ${st.tone}">${st.label}</span>${late?'<span class="tag red">时效已超</span>':''}</div>
-        <div class="dm-meta">${saEsc(d.program)} · 学管 ${saEsc(d.manager)} · 触发 ${fmtDate(d.triggerDate)}</div>
-        ${dmHitsHTML(d,true)}
+        <div class="dm-stu-head">
+          <span class="dm-avatar av-${stage.avatar}">${saEsc(String(d.name||'学').slice(0,1))}</span>
+          <div class="dm-stu-info">
+            <div class="dm-stu-line"><b>${saEsc(d.name)}</b><span class="dm-star-flow">${starBadge(d.fromStar)}<i>→</i>${starBadge(d.toStar)}</span>
+              <span class="dm-stage-tag stage-${stage.tone}">${stage.badge}</span>${late?'<span class="tag red">时效已超</span>':''}</div>
+            <div class="dm-meta">${saEsc(d.program)} · ${saEsc(d.manager)}老师 · 批改 ${fmtDate(d.triggerDate)}</div>
+          </div>
+        </div>
+        ${alert}
         ${dmFlowHTML(d)}
       </div>
       <div class="dm-side">
-        <div class="dm-kv"><span>学习管理计划 / 执行时效</span><b>${saEsc(planTxt)}</b></div>
-        <div class="dm-kv"><span>主管确认执行动作</span><b>${saEsc(reviewTxt)}</b></div>
-        <div class="dm-kv"><span>学管执行反馈</span><b>${saEsc(fbTxt)}</b></div>
-        <div class="dm-kv"><span>主管降星决定</span><b>${saEsc(decTxt)}</b></div>
+        <div class="dm-side-head"><b>执行时效</b><span>学习管理计划</span></div>
+        <div class="dm-kv"><div><span>学习管理计划</span><b>${saEsc(planTxt)}</b></div>${s1}</div>
+        <div class="dm-kv"><div><span>主管确认执行动作</span><b>${saEsc(reviewTxt)}</b></div>${s2}</div>
+        <div class="dm-kv"><div><span>学员执行反馈</span><b>${saEsc(fbTxt)}</b></div>${s3}</div>
+        <div class="dm-kv"><div><span>主管是否结案决定</span><b>${saEsc(decTxt)}</b></div>${s4}</div>
         <div class="dm-ops">${ops}<button class="btn btn-ghost btn-sm" data-dm-detail="${saEsc(d.id)}">流程 →</button></div>
+        <div class="dm-ops-hint">${stage.hint}</div>
       </div></div>`;
   }).join('')||'<div class="im-empty">当前无降星审批工单，所有学生星级稳定。</div>';
   return `<div class="card im-card dm-card">
@@ -3491,9 +3541,9 @@ function studentArchiveHTML(s){
           <div><span>学员类别</span><b>${CAT_LABEL[cat]}</b></div>
           <div><span>辅导科目</span><b>${saEsc((s.subjects||[]).join(' / '))}</b></div>
           <div><span>导师</span><b>${saEsc(s.mentor||'—')}</b></div>
-          <div><span>考期</span><b>${s.examDate?fmtDate(s.examDate):'—'}</b></div>
+          <div><span>考期</span><b>${fmtFullDate(s.examDate)}</b></div>
           <div><span>服务状态</span><b><span class="tag ${STATUS_TONE[s.serviceStatus]||'soft'}">${s.serviceStatus||'服务中'}</span></b></div>
-          <div><span>开课通知</span><b>${s.startNotice?fmtDate(s.startNotice):'—'}</b></div>
+          <div><span>开课通知</span><b>${fmtFullDate(s.startNotice)}</b></div>
         </div>
       </div>
       <div class="sa-actions"><button class="sa-btn" data-sa-field="seller">修改销售</button><button class="sa-btn" data-sa-field="channel">修改渠道</button><button class="sa-btn" data-sa-field="mentor">修改导师</button><button class="sa-btn" data-sa-field="serviceStatus">修改服务状态</button><button class="sa-btn" data-sa-field="nextHomework">下次课作业</button></div>
