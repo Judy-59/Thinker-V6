@@ -2528,13 +2528,6 @@ function renderRecentSection(ranges,tasks,recent,un,focusedComp){
   const aggs=followAggregates(otherTasks), plain=recent.filter(t=>!isFollowTask(t));
   const grouped=k=>k==='race'?raceRecent:[...aggs.filter(a=>a.module===k),...plain.filter(t=>t.module===k)];
   const allList=[...aggs.filter(a=>a.module!=='race'),...plain];
-  const summary=mods.map(([k,lb])=>{
-    const list=grouped(k), total=list.reduce((a,t)=>a+t.total,0), done=list.reduce((a,t)=>a+t.done,0);
-    const pct=total?Math.round(done/total*100):0;
-    return `<div class="recent-mod"><div class="rm-lb">${lb}</div><div class="rm-num"><b>${list.length}</b> 项</div>${rateBar(pct)}<em>${done}/${total} 完成</em></div>`;
-  }).join('');
-  const allTotal=allList.reduce((a,t)=>a+t.total,0), allDone=allList.reduce((a,t)=>a+t.done,0);
-  const allPct=allTotal?Math.round(allDone/allTotal*100):0;
   const head='<tr><th>任务 / 项目</th><th>总人数</th><th>已完成人数</th><th>未完成人数</th><th>未完成名单</th></tr>';
   const rows=mods.map(([k,lb])=>{
     const list=grouped(k);
@@ -2549,7 +2542,6 @@ function renderRecentSection(ranges,tasks,recent,un,focusedComp){
       <span class="ev2-panel-actions"><div class="seg mini" id="taskRanges">${ranges.map(([n,l])=>`<button data-taskrange="${n}" class="${taskRange===n?'active':''}">${l}</button>`).join('')}</div>
       <select id="exportTaskSelect" class="export-task-sel" title="选择要导出的任务"><option value="">全部任务（${un.length} 条未完成）</option>${tasks.map(t=>`<option value="${t.id}">${trim2(t.title,18)} · ${MOD_LABEL[t.module]||'任务'}</option>`).join('')}</select>
       <button class="btn btn-primary btn-sm" id="btnExportUnfinished">导出未完成名单</button></span></div>
-    <div class="recent-summary">${summary}<div class="recent-mod total"><div class="rm-lb">总体完成进度</div><div class="rm-num"><b>${allList.length}</b> 项任务</div>${rateBar(allPct)}<em>${allDone}/${allTotal}</em></div></div>
     ${rows}
     ${allList.length>18?`<div class="list-foot"><span>各模块最多显示 6 项 · 共 ${allList.length} 项任务</span><button class="btn btn-ghost btn-sm" data-showall="recenttasks">查看全部任务 →</button></div>`:''}
   </div>`;
