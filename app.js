@@ -1686,7 +1686,7 @@ function followUpRow(x,showComp){
   const doneBtn=x.published
     ?`<button class="fu-done" data-pubdone="${saEsc(x.pubId)}|${x.s.id}" title="标记完成">✓</button>`
     :`<button class="fu-done" data-fudone="${x.id}" title="标记完成">✓</button>`;
-  const editBtn=x.published?'':`<button class="ev2-ico fu-edit" data-editfollow="${x.id}" title="编辑待办">✎</button>`;
+  const editBtn=x.published?'':`<button class="ev2-ico fu-edit" data-editfollow="${x.id}" title="编辑待办">${ICON.edit(13)}</button>`;
   return `<div class="node-row fu-row" data-stu="${x.s.id}">
     <div class="node-ic ${od?'ic-red':'ic-brand'}"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
     <div class="fu-main"><div class="node-t"><span class="fu-name">${x.s.name}</span> ${tag}${customTitle}</div>
@@ -2184,7 +2184,7 @@ function renderDecodeModule(){
     return `<div class="ev2-node ${done?'done':cur?'cur':over?'over':''}">
       <div class="ev2-node-dot">${done?'<svg viewBox="0 0 24 24"><path d="M5 13l5 5L19 7"/></svg>':''}</div>
       <div class="ev2-node-body"><div class="ev2-node-line"><span class="ev2-node-name">${saEsc(n.n)}${cur?'<span class="ev2-now">当前</span>':''}</span><span class="ev2-node-date${over?' od':''}">${dateTxt}</span>
-        <span class="ev2-node-ops"><button class="ev2-ico" data-nodeedit="${i}" title="编辑节点">✎</button><button class="ev2-ico danger" data-nodedel="${i}" title="删除节点">✕</button></span></div></div>
+        <span class="ev2-node-ops"><button class="ev2-ico" data-nodeedit="${i}" title="编辑节点">${ICON.edit(13)}</button><button class="ev2-ico danger" data-nodedel="${i}" title="删除节点">✕</button></span></div></div>
     </div>`;
   }).join('')||'<div class="ev2-empty">暂无节点，点右上「+ 节点」添加</div>';
   /* 话术：按类型分组 */
@@ -2193,7 +2193,7 @@ function renderDecodeModule(){
   if(!scriptType||!types.includes(scriptType)) scriptType=types[0]||'';
   const curScripts=scripts.filter(s=>(!scriptType||s.type===scriptType)&&(!scriptQ||(s.title+s.content).toLowerCase().includes(scriptQ.toLowerCase())));
   const scriptHTML=curScripts.map(s=>`<div class="scr-card">
-    <div class="scr-head"><b>${saEsc(s.title)}</b><span class="scr-tools"><button class="ev2-ico" data-editscript="${s.id}" title="编辑">✎</button><button class="ev2-ico danger" data-delscript="${s.id}" title="删除">✕</button></span></div>
+    <div class="scr-head"><b>${saEsc(s.title)}</b><span class="scr-tools"><button class="ev2-ico" data-editscript="${s.id}" title="编辑">${ICON.edit(13)}</button><button class="ev2-ico danger" data-delscript="${s.id}" title="删除">✕</button></span></div>
     <p>${saEsc(s.content)}</p></div>`).join('')||'<div class="ev2-empty">该类型下暂无话术，点「+ 新增话术」添加</div>';
   const typeChips=types.map(t=>`<button class="scr-type ${scriptType===t?'active':''}" data-scripttype="${saEsc(t)}">${saEsc(t)}<span>${scripts.filter(s=>s.type===t).length}</span></button>`).join('');
   const compChips=vcs.map(c=>`<div class="ev-card ${c.id===activeComp?'active':''}" data-comp="${c.id}">
@@ -2249,7 +2249,7 @@ function renderPublishModule(ranges,tasks){
       <td>${PUB_SCOPE_LABEL[p.scope]||p.scope}${p.scopeValue?' · '+saEsc(p.scopeValue):''}</td>
       <td>${rateBar(cnt?Math.round(done/cnt*100):0)} <span style="font-size:11px;color:var(--ink3)">${done}/${cnt}</span></td>
       <td class="im-ops"><button class="btn btn-ghost btn-sm" data-viewtaskstu="${saEsc(p.id)}" data-viewtitle="${saEsc(p.title)}">名单</button>
-        <button class="ev2-ico" data-editpub="${saEsc(p.id)}" title="编辑">✎</button><button class="ev2-ico danger" data-delpub="${saEsc(p.id)}" title="删除">✕</button></td></tr>`;
+        <button class="ev2-ico" data-editpub="${saEsc(p.id)}" title="编辑">${ICON.edit(13)}</button><button class="ev2-ico danger" data-delpub="${saEsc(p.id)}" title="删除">✕</button></td></tr>`;
   }).join('')||'<tr><td colspan="6" class="im-empty">还没有发布任务，用上方表单创建第一条</td></tr>';
 
   /* 各类型配置区：复用原模块内容（赛事任务沿用赛事配置入口等） */
@@ -2321,7 +2321,7 @@ function renderRaceModule(ranges){
     const done=assign.filter(s=>taskStatus(t.id,s.id)==='done').length;
     return `<div class="ev2-task">
       <div class="ev2-task-top"><span class="ev2-task-name">${t.title}</span><span class="tag sm">${t.node}</span>
-        <span class="ev2-task-tools"><button class="ev2-ico" data-edittask="${t.id}" title="编辑">✎</button><button class="ev2-ico danger" data-deltask="${t.id}" title="删除">✕</button></span></div>
+        <span class="ev2-task-tools"><button class="ev2-ico" data-edittask="${t.id}" title="编辑">${ICON.edit(13)}</button><button class="ev2-ico danger" data-deltask="${t.id}" title="删除">✕</button></span></div>
       ${t.desc?`<div class="ev2-task-desc">${t.desc}</div>`:''}
       <div class="ev2-task-meta">${taskDueText(t)}<span class="ev2-sep">·</span><span class="${done===assign.length&&assign.length?'ok':''}">${done}/${assign.length} 完成</span>
         <button class="ev2-roster" data-viewtaskstu="${t.id}" data-viewcomp="${comp.id}" data-viewtitle="${t.title}">名单 →</button></div>
@@ -2383,7 +2383,7 @@ function renderDynamicModule(tasks,ranges){
       const t=tm.find(x=>x.id===r.id), du=r.dueDays??3;
       return `<div class="dyn-rule">
         <div class="dyn-rule-top"><span class="dyn-rule-title">${r.title}</span>
-          <span class="dyn-tools"><button class="ev2-ico" data-editdyn="${k}|${r.id}" title="编辑">✎</button><button class="ev2-ico danger" data-deldyn="${k}|${r.id}" title="删除">✕</button></span></div>
+          <span class="dyn-tools"><button class="ev2-ico" data-editdyn="${k}|${r.id}" title="编辑">${ICON.edit(13)}</button><button class="ev2-ico danger" data-deldyn="${k}|${r.id}" title="删除">✕</button></span></div>
         <div class="dyn-desc">${r.note||'—'}</div>
         <div class="dyn-meta"><span class="tag sm">${r.freq||'常规'}</span><span>距今天 ${du} 天</span><span class="${pct===100?'ok':''}">${t?.done||0}/${t?.total||0}</span>
           <button class="ev2-roster" data-viewtaskstu="${r.id}" data-viewtitle="${r.title}">名单 →</button></div>
@@ -2409,7 +2409,7 @@ function renderPromoModule(tasks){
     <div class="task-row-main"><div class="ev2-row-title">${t.title}</div>
       <div class="ev2-sub">${t.desc||'—'}${t.comp?' · '+t.comp.name:' · 全部在管学生'}</div></div>
     <div>${taskDueText(t)}</div><div>${rateBar(t.pct)} <span style="font-size:11px;color:var(--ink3)">${t.done}/${t.total}</span></div>
-    <span class="ev2-task-tools"><button class="ev2-ico" data-editpromo="${t.id}" title="编辑">✎</button><button class="ev2-ico danger" data-delpromo="${t.id}" title="删除">✕</button></span>
+    <span class="ev2-task-tools"><button class="ev2-ico" data-editpromo="${t.id}" title="编辑">${ICON.edit(13)}</button><button class="ev2-ico danger" data-delpromo="${t.id}" title="删除">✕</button></span>
     <button class="btn btn-ghost btn-sm" data-viewtaskstu="${t.id}" data-viewtitle="${t.title}">名单</button></div>`).join('')||'<div class="ev2-empty">暂无促签任务，点右上「+ 新增促签任务」添加签约推进 / 续约跟进等动作</div>';
   return `<div class="card ev2-card" style="margin-top:14px">
     <div class="sec-head"><div class="sec-title">促签任务</div><button class="btn btn-primary btn-sm" id="btnAddPromo">+ 新增促签任务</button></div>
