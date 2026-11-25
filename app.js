@@ -69,10 +69,26 @@ function classNameOf(s,i){
   if(catOf(s)==='research') return `${year}年${p}科研${1+(seed%5)}班${mmdd}`;
   return `${year}年${p}基础班${mmdd}`;
 }
-/* 学管标准跟进任务：提醒不再是赛事节点，而是可执行任务 */
-const FOLLOW_TYPES = ['报名跟进','课前提醒','课后反馈'];
+/* V9 学管标准任务：9 类按业务归属分派到三个模块，不再全部算作基础服务 */
+const FOLLOW_TYPES = [
+  '报名跟进','准考证下载','考前提醒','作品提交',                       // 赛事任务
+  '每周错题归因更新','连续缺勤补课方案','模考下滑三方沟通',             // 学习动态管理任务
+  '课前提醒','课后反馈'                                               // 基础服务
+];
+const FOLLOW_MODULE = {
+  '报名跟进':'race','准考证下载':'race','考前提醒':'race','作品提交':'race',
+  '每周错题归因更新':'dynamic','连续缺勤补课方案':'dynamic','模考下滑三方沟通':'dynamic',
+  '课前提醒':'basic','课后反馈':'basic'
+};
+const MODULE_TYPES = m => FOLLOW_TYPES.filter(t=>FOLLOW_MODULE[t]===m);
 const FOLLOW_NOTE = {
   '报名跟进':'确认报名状态、材料是否齐全',
+  '准考证下载':'核对准考证信息并下载、发到学生与家长',
+  '考前提醒':'考前确认考场、时间、证件与携带物品',
+  '作品提交':'催交参赛作品并核对格式与提交回执',
+  '每周错题归因更新':'按周更新错题归因到知识点两层，给出改进动作',
+  '连续缺勤补课方案':'连续缺勤后排出补课时间并同步家长与导师',
+  '模考下滑三方沟通':'模考成绩下滑时发起学管-导师-家长三方沟通',
   '课前提醒':'课前 24h 提醒到课并确认预习任务',
   '课后反馈':'课后收集反馈并回写学情记录'
 };
@@ -149,20 +165,30 @@ function shiftDateStr(s,n){
   dt.setDate(dt.getDate()+n);
   return `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`;
 }
-/* 为每个「学生 × 赛事」生成三类跟进任务；已结束赛事不生成 */
+/* V9：按 9 类标准任务生成待办。
+   赛事任务 / 基础服务按「学生 × 赛事」生成；动态管理任务按学生生成一次，不绑定赛事，避免重复。 */
 function makeFollowUps(data){
   const out=[]; let i=0;
+  const push=(type,sid,compId,date)=>out.push({id:'F'+(++i),type,sid,compId,date,note:FOLLOW_NOTE[type],done:false});
   (data.competitions||[]).filter(c=>c.status==='on').forEach(c=>{
     let si=0;
     (data.students||[]).filter(s=>s.program===c.program).forEach(s=>{
       const k=si++;
       const sign=c.nodes.find(n=>/报名|组队|选题/.test(n.n));
       const next=c.nodes.find(n=>!n.done)||c.nodes[c.nodes.length-1];
-      const add=(type,date,note)=>out.push({id:'F'+(++i),type,sid:s.id,compId:c.id,date,note,done:false});
-      add('报名跟进',shiftDateStr(sign?.date||today(),-3),FOLLOW_NOTE['报名跟进']);
-      add('课前提醒',shiftDateStr(next?.date||today(),-1),FOLLOW_NOTE['课前提醒']);
-      add('课后反馈',shiftDateStr(today(),1+(k%3)),FOLLOW_NOTE['课后反馈']); // 课后反馈按近期排布
+      const signDate=sign?.date||today(), nextDate=next?.date||today();
+      push('报名跟进',s.id,c.id,shiftDateStr(signDate,-3));
+      push('准考证下载',s.id,c.id,shiftDateStr(nextDate,-5));
+      push('考前提醒',s.id,c.id,shiftDateStr(nextDate,-1));
+      push('作品提交',s.id,c.id,shiftDateStr(nextDate,1));
+      push('课前提醒',s.id,c.id,shiftDateStr(nextDate,-1));
+      push('课后反馈',s.id,c.id,shiftDateStr(today(),1+(k%3)));
     });
+  });
+  (data.students||[]).forEach((s,idx)=>{
+    push('每周错题归因更新',s.id,null,shiftDateStr(today(),1+(idx%3)));
+    push('连续缺勤补课方案',s.id,null,shiftDateStr(today(),2+(idx%4)));
+    push('模考下滑三方沟通',s.id,null,shiftDateStr(today(),3+(idx%5)));
   });
   return out;
 }
@@ -728,7 +754,17 @@ function load(){
     const hasAll=COUPON_COMPS.every(p=>kept.some(c=>c.program===p));
     data.coupons=hasAll?kept:seedCoupons(data);
   }
-  if(data.followUps==null) data.followUps=makeFollowUps(data); // 老数据迁移：补三类跟进任务
+  /* V9：老数据只有 3 类跟进任务，按 9 类新口径重建，保留已完成的标记 */
+  if(data.followUps==null) data.followUps=makeFollowUps(data);
+  else{
+    const hasAll=FOLLOW_TYPES.every(t=>(data.followUps||[]).some(f=>f.type===t));
+    if(!hasAll){
+      const doneKeys=new Set((data.followUps||[]).filter(f=>f.done).map(f=>f.type+'|'+f.sid+'|'+(f.compId||'')));
+      const fresh=makeFollowUps(data);
+      fresh.forEach(f=>{ if(doneKeys.has(f.type+'|'+f.sid+'|'+(f.compId||''))) f.done=true; });
+      data.followUps=fresh;
+    }
+  }
   const dm=defaultTaskModules();
   data.taskModules={...dm,...(data.taskModules||{}),dynamic:{...dm.dynamic,...(data.taskModules?.dynamic||{})}};
   /* V6：评级通知 / 降星审批工单 / 任务完成日（老数据迁移补齐） */
@@ -793,8 +829,11 @@ function followUpItems(){
     return s?{...f,s,c,title:f.type,date:f.date,kind:f.type,type:f.type}:null;
   }).filter(Boolean);
 }
-function followTypeTag(t){ return `<span class="fu-tag fu-${Math.max(0,FOLLOW_TYPES.indexOf(t))}">${t}</span>`; }
-/* 三类任务轮流取，避免列表被同一类逾期任务占满 */
+function followTypeTag(t){
+  const m=FOLLOW_MODULE[t]||'basic', idx=Math.max(0,FOLLOW_TYPES.indexOf(t));
+  return `<span class="fu-tag fu-${m} fu-${idx}">${t}</span>`;
+}
+/* V9：9 类任务轮流各取 1 条，避免列表被同一类逾期任务占满 */
 function pickMixed(list,perType,total){
   const groups=FOLLOW_TYPES.map(t=>list.filter(x=>x.type===t));
   const out=[];
@@ -1923,8 +1962,9 @@ function allModuleTasks(){
     const assign=studentsOfProgram(c.program);
     out.push(mkTask(t.id,'race',t.title,t.desc||t.node,t.due,assign,null,c));
   }));
-  followUpItems().forEach(f=>{ // V8：报名/课前/课后跟进任务属于「基础服务」，不属于赛事任务
-    out.push(mkTask(f.id,'basic',f.type+' · '+f.s.name,f.note,f.date,[f.s],null,f.c));
+/* V9：9 类标准任务按 FOLLOW_MODULE 分派到赛事 / 动态管理 / 基础服务 */
+  followUpItems().forEach(f=>{
+    out.push(mkTask(f.id,FOLLOW_MODULE[f.type]||'basic',f.type+' · '+f.s.name,f.note,f.date,[f.s],null,f.c));
   });
   ['three','two','one'].forEach(star=>{
     (state.taskModules?.dynamic?.[star]||[]).forEach(r=>{
@@ -1972,15 +2012,15 @@ function exportUnfinished(taskId){
   toast(`已导出 ${rows.length} 条未完成记录（${label}）`);
 }
 /* 学管提醒 = 三类跟进任务，不再把赛事节点直接当提醒 */
-function buildEvReminders(){
-  return followUpItems().filter(x=>!x.c||x.c.status==='on').filter(x=>{
+function buildEvReminders(mod){
+  return followUpItems().filter(x=>!mod||(FOLLOW_MODULE[x.type]||'basic')===mod).filter(x=>!x.c||x.c.status==='on').filter(x=>{
     const du=daysUntil(x.date);
     const inRange=evRange>=9999?true:du<=evRange;
     return inRange&&(!evRemQ||(x.s.name+x.title+(x.c?.name||'')+x.note).toLowerCase().includes(evRemQ.toLowerCase()));
   }).sort((a,b)=>daysUntil(a.date)-daysUntil(b.date));
 }
 function evRemindHTML(list){
-  return pickMixed(list,2,6).map(r=>followUpRow(r,true)).join('')
+  return pickMixed(list,4,8).map(r=>followUpRow(r,true)).join('')
     ||'<div style="color:var(--ink3);font-size:12px;padding:8px 0">当前范围内暂无跟进任务</div>';
 }
 function renderEvents(){
@@ -1991,9 +2031,9 @@ function renderEvents(){
   const un=unfinishedRows(tasks);
   return `
   <div class="page-head"><div class="page-title">赛事与任务</div>
-    <div class="page-desc">四个模块独立配置、实时生效；报名跟进 / 课前提醒 / 课后反馈属于「基础服务」，不属于赛事任务。近期任务按「任务 - 总人数 - 已完成人数 - 未完成人数 - 未完成名单」汇总，点击名单才展开到具体学生，未完成名单可一键导出。</div></div>
+    <div class="page-desc">四个模块独立配置、实时生效。9 类标准任务按业务归属分派：<b>报名跟进 / 准考证下载 / 考前提醒 / 作品提交 → 赛事任务</b>；<b>每周错题归因更新 / 连续缺勤补课方案 / 模考下滑三方沟通 → 学习动态管理任务</b>；<b>课前提醒 / 课后反馈 → 基础服务</b>。近期任务按「任务 - 总人数 - 已完成人数 - 未完成人数 - 未完成名单」汇总，未完成名单可一键导出。</div></div>
   <div class="mod-tabs" id="moduleTabs">${tabs.map(([k,lb])=>`<button class="${eventModule===k?'active':''}" data-module="${k}">${lb}<span>${tasks.filter(t=>t.module===k).length}</span></button>`).join('')}</div>
-  ${eventModule==='race'?renderRaceModule(ranges):eventModule==='dynamic'?renderDynamicModule(tasks):eventModule==='basic'?renderBasicModule(tasks,ranges):renderPromoModule(tasks)}
+  ${eventModule==='race'?renderRaceModule(ranges):eventModule==='dynamic'?renderDynamicModule(tasks,ranges):eventModule==='basic'?renderBasicModule(tasks,ranges):renderPromoModule(tasks)}
   ${renderRecentSection(ranges,tasks,recent,un)}`;
 }
 
@@ -2068,18 +2108,19 @@ function renderRaceModule(ranges){
   <div class="grid ev2-lower">
     <div class="card ev2-card"><div class="sec-head"><div class="sec-title">各赛事任务完成统计</div><span class="tag green">管理层</span></div>
       <div style="overflow-x:auto"><table class="tbl"><thead><tr><th>赛事</th><th>分类</th><th>参与人数</th><th>任务数</th><th>完成</th><th>未完成</th><th>完成率</th></tr></thead><tbody>${mgmtRows}</tbody></table></div></div>
-    <div class="card ev2-card"><div class="sec-head"><div class="sec-title">基础服务 <span class="hint">日常服务动作</span></div>
-      <span class="tag amber">独立模块</span></div>
-      <div class="note-box" style="margin-bottom:12px">报名跟进 / 课前提醒 / 课后反馈属于<b>基础服务</b>，不属于赛事任务，已迁到「基础服务」模块统一配置与跟进；近期任务分组、导出未完成名单中也单列显示。</div>
+    <div class="card ev2-card"><div class="sec-head"><div class="sec-title">任务归类口径 <span class="hint">9 类标准任务</span></div>
+      <span class="tag amber">V9</span></div>
+      <div class="note-box" style="margin-bottom:12px">赛事任务包含<b>报名跟进 / 准考证下载 / 考前提醒 / 作品提交</b>；<b>每周错题归因更新 / 连续缺勤补课方案 / 模考下滑三方沟通</b>归动态管理任务；<b>课前提醒 / 课后反馈</b>归基础服务。</div>
       <div class="bs-entry"><div class="bs-entry-types">${FOLLOW_TYPES.map(k=>`<span>${followTypeTag(k)}</span>`).join('')}</div>
         <button class="btn btn-primary btn-sm" data-module="basic">前往基础服务 →</button></div>
     </div>
-  </div>`;
+  </div>
+  ${renderFollowPanel('race',ranges,allModuleTasks())}`;
 }
 
 /* 模块二：学习动态管理任务（三星/二星/一星规则实时配置） */
 const STAR_CARDS=[['three','★★★ 三星','金'],['two','★★ 二星','银'],['one','★ 一星','铜']];
-function renderDynamicModule(tasks){
+function renderDynamicModule(tasks,ranges){
   const cards=STAR_CARDS.map(([k,lb,tone])=>{
     const list=state.taskModules.dynamic[k]||[], tm=tasks.filter(t=>t.module==='dynamic'&&t.star===k);
     const total=tm.reduce((a,t)=>a+t.total,0), done=tm.reduce((a,t)=>a+t.done,0);
@@ -2103,7 +2144,8 @@ function renderDynamicModule(tasks){
   return `<div class="card ev2-card" style="margin-top:14px">
     <div class="sec-head"><div class="sec-title">学习动态管理任务</div><span class="tag green">按星级自动匹配 · 实时生效</span></div>
     <div class="note-box" style="margin-bottom:14px">规则按学生当前星级自动生成任务实例；修改规则后完成口径立即重算，无需重新导入数据。</div>
-    <div class="dyn-grid">${cards}</div></div>`;
+    <div class="dyn-grid">${cards}</div></div>
+  ${renderFollowPanel('dynamic',ranges,tasks)}`;
 }
 
 /* 模块三：促签任务 */
@@ -2121,27 +2163,39 @@ function renderPromoModule(tasks){
     ${rows}</div>`;
 }
 
-/* V8 模块四：基础服务（报名跟进 / 课前提醒 / 课后反馈），独立于赛事任务 */
-function renderBasicModule(tasks,ranges){
-  const reminders=buildEvReminders();
-  const aggs=followAggregates(tasks);
-  const statCards=FOLLOW_TYPES.map(k=>{
+/* V9 模块四：基础服务（仅课前提醒 / 课后反馈），独立于赛事任务 */
+function renderBasicModule(tasks,ranges){ return renderFollowPanel('basic',ranges,tasks); }
+
+/* V9：9 类标准任务按模块统一渲染「统计卡 + 待办清单」，赛事 / 动态管理 / 基础服务共用 */
+const FOLLOW_MODULE_META={
+  race:{title:'赛事服务任务',add:'新增赛事服务任务',hint:'报名跟进 · 准考证下载 · 考前提醒 · 作品提交',
+    note:'<b>报名跟进 / 准考证下载 / 考前提醒 / 作品提交</b>属于<b>赛事任务</b>，围绕报名、准考证、考前与作品提交推进，按「学生 × 赛事」生成待办。'},
+  dynamic:{title:'动态管理待办',add:'新增动态管理任务',hint:'每周错题归因更新 · 连续缺勤补课方案 · 模考下滑三方沟通',
+    note:'<b>每周错题归因更新 / 连续缺勤补课方案 / 模考下滑三方沟通</b>属于<b>学习动态管理任务</b>，按学生学情变化触发、不绑定具体赛事，与按星级配置的规则并行展示。'},
+  basic:{title:'基础服务',add:'新增基础服务任务',hint:'课前提醒 · 课后反馈',
+    note:'只有<b>课前提醒 / 课后反馈</b>属于<b>基础服务</b>；报名跟进已归到赛事任务，学情动作已归到动态管理任务。'}
+};
+function renderFollowPanel(module,ranges,tasks){
+  const m=FOLLOW_MODULE_META[module], aggs=followAggregates(tasks);
+  const statCards=MODULE_TYPES(module).map(k=>{
     const a=aggs.find(x=>x.kind===k);
     return `<div class="bs-card"><div class="bs-card-top">${followTypeTag(k)}<span>${FOLLOW_NOTE[k]}</span></div>
       <div class="bs-card-num"><b>${a?a.total:0}</b> 名学生 · <b>${a?a.done:0}</b> 已完成 · <b>${a?a.undone:0}</b> 待办</div>
       ${rateBar(a&&a.total?Math.round(a.done/a.total*100):0)}</div>`;
   }).join('');
+  const reminders=buildEvReminders(module);
+  const rgs=ranges||[[1,'近1天'],[7,'近7天'],[30,'近30天'],[9999,'全部']];
   return `
   <div class="card ev2-card" style="margin-top:14px">
-    <div class="sec-head"><div class="sec-title">基础服务 <span class="hint">报名跟进 · 课前提醒 · 课后反馈</span></div>
-      <span class="ev2-panel-actions"><span class="tag red">${reminders.length}</span><button class="btn btn-primary btn-sm" id="btnAddFollow">+ 新增基础服务任务</button></span></div>
-    <div class="note-box" style="margin-bottom:14px">基础服务是面向全体在管学生的日常服务动作，<b>不属于赛事任务</b>：报名跟进确认报名与材料、课前提醒课前 24h 提醒到课与预习、课后反馈收集反馈并回写学情记录。近期任务分组与导出未完成名单中均单列为「基础服务」。</div>
+    <div class="sec-head"><div class="sec-title">${m.title} <span class="hint">${m.hint}</span></div>
+      <span class="ev2-panel-actions"><span class="tag red">${reminders.length}</span><button class="btn btn-primary btn-sm" id="btnAddFollow">+ ${m.add}</button></span></div>
+    <div class="note-box" style="margin-bottom:14px">${m.note}按类型标准化，标记完成后看板、近期任务与学生档案「任务清单」同步更新。</div>
     <div class="bs-grid">${statCards}</div>
   </div>
   <div class="card ev2-card" style="margin-top:14px">
-    <div class="sec-head"><div class="sec-title">基础服务待办 <span class="hint">按类型标准化 · 标记完成后看板同步更新</span></div>
-      <span class="tag amber">日常服务</span></div>
-    <div class="rem-toolbar"><div class="seg mini" id="evRemRanges">${ranges.map(([n,lb])=>`<button data-evrange="${n}" class="${evRange===n?'active':''}">${lb}</button>`).join('')}</div>
+    <div class="sec-head"><div class="sec-title">${m.title}待办 <span class="hint">按类型标准化 · 标记完成后看板同步更新</span></div>
+      <span class="tag amber">${lbOfModule(module)}</span></div>
+    <div class="rem-toolbar"><div class="seg mini" id="evRemRanges">${rgs.map(([n,lb])=>`<button data-evrange="${n}" class="${evRange===n?'active':''}">${lb}</button>`).join('')}</div>
       <input id="evRemSearch" class="mini-input" value="${evRemQ.replace(/"/g,'&quot;')}" placeholder="搜学生 / 任务类型"></div>
     <div class="ev2-rems">${evRemindHTML(reminders)}</div>
     ${reminders.length>6?'<button class="btn btn-ghost btn-sm" data-showall="evreminders" style="width:100%;justify-content:center;margin-top:8px">查看全部任务 →</button>':''}
@@ -2158,9 +2212,10 @@ function taskProject(t){
   return ps.length===1?ps[0]:ps.slice(0,2).join(' / ')+(ps.length>2?' 等':'');
 }
 function pendingNames(t){ return (t.assign||[]).filter(s=>taskStatus(t.id,s.id)!=='done').map(s=>s.name); }
-function isFollowTask(t){ return t.module==='basic' && FOLLOW_TYPES.some(k=>String(t.title).startsWith(k+' · ')); }
+/* V9：9 类标准任务分布在三个模块，按「类型前缀 + 模块归属」双条件判定 */
+function isFollowTask(t){ const k=followKindOf(t); return !!k && t.module===FOLLOW_MODULE[k]; }
 function followKindOf(t){ return FOLLOW_TYPES.find(k=>String(t.title).startsWith(k+' · '))||''; }
-/* 三类跟进任务按学生去重：全部完成才算已反馈，其余计入待反馈 */
+/* 标准任务按学生去重：全部完成才算已完成，其余计入待办 */
 function followAggregates(tasks){
   return FOLLOW_TYPES.map(k=>{
     const list=tasks.filter(t=>isFollowTask(t)&&followKindOf(t)===k&&daysUntil(t.due)<=30);
@@ -2171,7 +2226,7 @@ function followAggregates(tasks){
     }));
     const all=[...byStu.values()];
     const done=all.filter(x=>x.sts.every(st=>st==='done')).length;
-    return {id:'AGG_'+k,module:'basic',title:k,agg:true,kind:k,n:list.length,
+    return {id:'AGG_'+k,module:FOLLOW_MODULE[k],title:k,agg:true,kind:k,n:list.length,
       due:list.length?list.map(t=>t.due).sort()[0]:today(),
       total:all.length,done,undone:all.length-done,pending:all.filter(x=>!x.sts.every(st=>st==='done'))};
   }).filter(g=>g.n>0);
@@ -2213,7 +2268,7 @@ function recentAggRow(t){
 function renderRecentSection(ranges,tasks,recent,un){
   const mods=[['race','赛事任务'],['dynamic','学习动态管理任务'],['promo','促签任务'],['basic','基础服务']];
   const aggs=followAggregates(tasks), plain=recent.filter(t=>!isFollowTask(t));
-  const grouped=k=>k==='basic'?[...aggs,...plain.filter(t=>t.module==='basic')]:plain.filter(t=>t.module===k);
+  const grouped=k=>[...aggs.filter(a=>a.module===k),...plain.filter(t=>t.module===k)];
   const allList=[...aggs,...plain];
   const summary=mods.map(([k,lb])=>{
     const list=grouped(k), total=list.reduce((a,t)=>a+t.total,0), done=list.reduce((a,t)=>a+t.done,0);
@@ -2474,23 +2529,25 @@ function openTaskEditor(taskId){
     save(); closeModal(); $('#content').innerHTML=renderEvents(); bindPage(); toast('任务已保存');
   }}]);
 }
-/* V8 新增基础服务任务：报名跟进 / 课前提醒 / 课后反馈（面向全体在管学生，不绑定赛事） */
-function openFollowEditor(){
+/* V9 新增标准任务：按当前模块只列出归属该模块的类型，避免归类错乱 */
+function openFollowEditor(module){
+  const mod=FOLLOW_MODULE_META[module]?module:'basic';
+  const types=MODULE_TYPES(mod), meta=FOLLOW_MODULE_META[mod];
   const stus=state.students||[];
   if(!stus.length){toast('暂无在管学生');return;}
-  openModal('新增基础服务任务',`
-    <div class="field"><label>任务类型</label><select id="feType">${FOLLOW_TYPES.map(t=>`<option>${t}</option>`).join('')}</select></div>
+  openModal(meta.add,`
+    <div class="field"><label>任务类型</label><select id="feType">${types.map(t=>`<option>${t}</option>`).join('')}</select></div>
     <div class="grid g2">
       <div class="field"><label>学生</label><select id="feStu">${stus.map(s=>`<option value="${s.id}">${s.name} · ${s.grade} · ${s.program}</option>`).join('')}</select></div>
       <div class="field"><label>截止日期</label><input type="date" id="feDate" value="${today()}"></div>
     </div>
-    <div class="field"><label>任务说明</label><input id="feNote" value="${FOLLOW_NOTE[FOLLOW_TYPES[0]]}" placeholder="具体要做什么"></div>
-    <div class="note-box">基础服务任务按「报名跟进 / 课前提醒 / 课后反馈」标准化，属于日常服务动作，不属于赛事任务；标记完成后看板与基础服务页同步更新。</div>`,
+    <div class="field"><label>任务说明</label><input id="feNote" value="${FOLLOW_NOTE[types[0]]}" placeholder="具体要做什么"></div>
+    <div class="note-box">当前归入「<b>${lbOfModule(mod)}</b>」。9 类标准任务口径：报名跟进 / 准考证下载 / 考前提醒 / 作品提交 → 赛事任务；每周错题归因更新 / 连续缺勤补课方案 / 模考下滑三方沟通 → 学习动态管理任务；课前提醒 / 课后反馈 → 基础服务。标记完成后看板、近期任务与学生档案「任务清单」同步更新。</div>`,
   [{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'添加任务',cls:'btn-primary',fn:()=>{
     const type=$('#feType').value, sid=$('#feStu').value, date=$('#feDate').value, note=$('#feNote').value.trim();
     if(!date){toast('请选择截止日期');return;}
     state.followUps.push({id:'F'+Date.now(),type,sid,compId:null,date,note:note||FOLLOW_NOTE[type],done:false});
-    save();closeModal();$('#content').innerHTML=renderEvents();bindPage();toast('跟进任务已添加');
+    save();closeModal();$('#content').innerHTML=renderEvents();bindPage();toast('任务已添加');
   }}]);
   $('#feType').onchange=()=>{ $('#feNote').value=FOLLOW_NOTE[$('#feType').value]; };
 }
@@ -2622,6 +2679,11 @@ document.addEventListener('click',e=>{
     const f=(state.followUps||[]).find(x=>x.id===fd.dataset.fudone);
     if(f){f.done=true;save();navigate(currentPage);toast('跟进任务已完成');}
     return;}
+  const std=e.target.closest('[data-satask-done]'); if(std){
+    const [kind,id,sid]=std.dataset.sataskDone.split('|');
+    if(kind==='follow'){const f=(state.followUps||[]).find(x=>x.id===id);if(f){f.done=true;save();}}
+    else setTaskStatus(id,sid,'done');
+    rerenderSATab();toast('已标记完成');return;}
   const st=e.target.closest('[data-satab]'); if(st){if(saTab!==st.dataset.satab)saSub='records';saTab=st.dataset.satab;rerenderSATab();return;}
   const ss=e.target.closest('[data-sasub]'); if(ss){saSub=ss.dataset.sasub;rerenderSATab();return;}
   const san=e.target.closest('[data-sa-new]'); if(san){saOpenEditor(san.dataset.saNew,null);return;}
@@ -2667,7 +2729,7 @@ document.addEventListener('click',e=>{
     const kind=sa.dataset.showall;
     if(kind==='students')openAllStudents(state.students.filter(s=>dashCat==='all'||catOf(s)===dashCat).filter(s=>!dashQ||(s.name+s.program+s.manager).toLowerCase().includes(dashQ.toLowerCase())));
     if(kind==='reminders')openAllReminders(buildDashboardReminders(state.students.filter(s=>dashCat==='all'||catOf(s)===dashCat)));
-    if(kind==='evreminders')openAllReminders(buildEvReminders().map(x=>({...x,kind:x.type,title:x.title})));
+    if(kind==='evreminders')openAllReminders(buildEvReminders(FOLLOW_MODULE_META[eventModule]?eventModule:'basic').map(x=>({...x,kind:x.type,title:x.title})));
     if(kind==='recenttasks'){
       const tasks=allModuleTasks();
       const plain=tasks.filter(t=>(taskRange>=9999||daysUntil(t.due)<=taskRange)&&!isFollowTask(t)).sort((a,b)=>daysUntil(a.due)-daysUntil(b.due));
@@ -2786,7 +2848,7 @@ function bindPage(){
     const bc=$('#btnAddComp');if(bc)bc.onclick=openCompEditor;
     const bt=$('#btnAddTask');if(bt)bt.onclick=()=>openTaskEditor(null);
     const bn=$('#btnAddNode');if(bn)bn.onclick=openNodeEditor;
-    const bf=$('#btnAddFollow');if(bf)bf.onclick=openFollowEditor;
+    const bf=$('#btnAddFollow');if(bf)bf.onclick=()=>openFollowEditor(FOLLOW_MODULE_META[eventModule]?eventModule:'basic');
     const bs=$('#btnScoreLine');if(bs)bs.onclick=openScoreLineEditor;
     const bp=$('#btnAddPromo');if(bp)bp.onclick=()=>openPromoEditor(null);
     const be=$('#btnExportUnfinished');if(be)be.onclick=()=>exportUnfinished($('#exportTaskSelect')?.value||'');
@@ -2808,7 +2870,7 @@ function bindPage(){
 const SA_TABS=[
   ['classes','就读班级'],['schedule','课表'],['homework','作业记录'],['consume','课消明细'],
   ['comm','沟通记录'],['scores','成绩管理'],['goods','物品'],['payment','交费记录'],
-  ['files','附件'],['dynamic','学员动态'],['survey','问卷'],['trial','试听记录']
+  ['files','附件'],['dynamic','学员动态'],['tasks','任务清单'],['trial','试听记录']
 ];
 let saStudentId=null, saTab='scores', saSub='records';
 function saEsc(v){ return String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -2877,10 +2939,47 @@ function studentTabContent(s){
     case 'payment': return saSimpleTable(s,'payment','交费记录',['date','amount','item','method','note'],['交费日期','金额','项目','方式','备注']);
     case 'files': return saFiles(s);
     case 'dynamic': return saDynamic(s);
-    case 'survey': return saSimpleTable(s,'survey','问卷',['name','date','score','note'],['问卷名称','填写日期','结果','备注']);
+    case 'tasks': return saStudentTasks(s);
     case 'trial': return saSimpleTable(s,'trial','试听记录',['date','subject','teacher','result','note'],['试听日期','科目','老师','结果','备注']);
     default: return saEmpty(SA_TABS.find(t=>t[0]===saTab)?.[1]+'暂无记录');
   }
+}
+/* V9 学生任务清单：汇总该学生全部任务（9 类标准任务 + 赛事 / 动态 / 促签配置任务） */
+function studentTaskItems(s){
+  const out=[];
+  (state.followUps||[]).filter(f=>f.sid===s.id).forEach(f=>{
+    out.push({module:FOLLOW_MODULE[f.type]||'basic',type:f.type,title:f.type,
+      note:f.note||FOLLOW_NOTE[f.type]||'',due:f.date,done:!!f.done,kind:'follow',id:f.id,comp:compById(f.compId)?.name||''});
+  });
+  allModuleTasks().filter(t=>!isFollowTask(t)&&(t.assign||[]).some(a=>a.id===s.id)).forEach(t=>{
+    const st=taskStatus(t.id,s.id);
+    out.push({module:t.module,type:'配置任务',title:t.title,note:t.desc||'',due:t.due,done:st==='done',
+      kind:'module',id:t.id,comp:t.comp?.name||''});
+  });
+  return out.sort((a,b)=>daysUntil(a.due)-daysUntil(b.due));
+}
+function saStudentTasks(s){
+  const all=studentTaskItems(s), pending=all.filter(x=>!x.done), done=all.length-pending.length;
+  const overdue=pending.filter(x=>isPast(x.due)).length;
+  const rows=pending.map(x=>{
+    const du=daysUntil(x.due), od=du<0;
+    const typeTag=x.kind==='follow'?followTypeTag(x.type):`<span class="stk-ktag">配置任务</span>`;
+    const titleHtml=x.kind==='follow'?'':saEsc(x.title);
+    return `<div class="stk-row ${od?'od':''}">
+      <span class="stk-mod m-${x.module}">${saEsc(lbOfModule(x.module))}</span>
+      <div class="stk-main"><div class="stk-t">${typeTag}${titleHtml}</div>
+        <div class="stk-s">${saEsc(x.note||'—')}${x.comp?' · '+saEsc(x.comp):''}</div></div>
+      <div class="stk-due ${od?'od':''}">${saEsc(fmtDate(x.due))}<span>${od?'逾期 '+Math.abs(du)+' 天':du===0?'今天截止':'剩 '+du+' 天'}</span></div>
+      <button class="stk-done" data-satask-done="${x.kind}|${x.id}|${s.id}" title="标记完成">✓ 完成</button>
+    </div>`;
+  }).join('');
+  return `<div class="stk-head">
+      <div class="stk-stat"><b>${pending.length}</b><span>待完成</span></div>
+      <div class="stk-stat ok"><b>${done}</b><span>已完成</span></div>
+      <div class="stk-stat warn"><b>${overdue}</b><span>已逾期</span></div>
+      <div class="stk-note">按截止日期排序 · 覆盖赛事任务 / 学习动态管理任务 / 促签任务 / 基础服务四类来源</div>
+    </div>
+    <div class="stk-list">${rows||saEmpty('该学生暂无待完成任务','可在「赛事与任务」中为该学生新增待办')}</div>`;
 }
 function saClasses(s){
   const cp=courseProgress(s),ev=evalOf(s),proj=isProject(s);
@@ -3248,7 +3347,7 @@ function openStudent(id){
 
 /* ---------- V7：一键下载结项报告（含附件） ----------
    汇总学生档案全部内容：基本信息 / 班级 / 课表 / 成绩 / 作业 / 课消 / 沟通 /
-   物品 / 交费 / 问卷 / 试听 / 升降星留痕 / 附件清单与内容，导出为 Word 可打开的 .doc */
+   物品 / 交费 / 任务清单 / 试听 / 升降星留痕 / 附件清单与内容，导出为 Word 可打开的 .doc */
 function finalReportHTML(s){
   const E=saEsc, cp=courseProgress(s), ev=evalOf(s);
   const starName=['待定档','一星学员','二星学员','三星学员'][s.star]||'待定档';
@@ -3283,8 +3382,10 @@ function finalReportHTML(s){
     (s.goods||[]).map(g=>[g.name,g.qty,d(g.date),g.note])));
   const payment=sec('九、交费记录',table(['交费日期','金额','项目','方式','备注'],
     (s.payments||[]).map(p=>[d(p.date),p.amount,p.item,p.method,p.note])));
-  const survey=sec('十、问卷记录',table(['问卷名称','填写日期','结果','备注'],
-    (s.surveys||[]).map(x=>[x.name,d(x.date),x.score,x.note])));
+  const taskList=sec('十、学生待完成清单',table(['任务模块','任务类型','任务名称','执行说明','截止日期','时限'],
+    studentTaskItems(s).filter(x=>!x.done).map(x=>[lbOfModule(x.module),x.type,x.title,x.note,d(x.due),
+      isPast(x.due)?'逾期 '+Math.abs(daysUntil(x.due))+' 天':(daysUntil(x.due)===0?'今天截止':'剩 '+daysUntil(x.due)+' 天')]),
+    '（该学生暂无待完成任务）'));
   const trial=sec('十一、试听记录',table(['试听日期','科目','老师','结果','备注'],
     (s.trials||[]).map(x=>[d(x.date),x.subject,x.teacher,x.result,x.note])));
   const history=sec('十二、升降星留痕',table(['日期','变动','原因'],
@@ -3302,7 +3403,7 @@ function finalReportHTML(s){
   }).join(''):'';
   return `<h1>学生结项报告</h1><div class="sub">${E(s.name)} · ${E(s.sid)} · 生成日期 ${E(today())}</div>
     <p class="callout">本报告由「学习管理平台 · 学生档案」一键生成，汇总档案全部内容，并含附件清单与链接（图片类附件已内嵌）。</p>
-    ${info}${classes}${schedule}${scores}${homework}${consume}${comm}${goods}${payment}${survey}${trial}${history}${fileList}${fileDetail}`;
+    ${info}${classes}${schedule}${scores}${homework}${consume}${comm}${goods}${payment}${taskList}${trial}${history}${fileList}${fileDetail}`;
 }
 function downloadFinalReport(id){
   const s=state.students.find(x=>x.id===id); if(!s)return;

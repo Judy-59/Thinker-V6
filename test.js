@@ -178,9 +178,10 @@ const remText=txt('#dashRemindWrap');
 assert(remText.includes('报名跟进')||remText.includes('课前提醒')||remText.includes('课后反馈'),'standard follow-up types shown in dashboard');
 assert(txt('#dashRemindWrap').includes('王梓涵'),'follow-up tasks still cover students');
 click('#nav .nav-item[data-page="events"]');
-/* V8：跟进任务已迁入「基础服务」tab，赛事模块只保留入口提示 */
+/* V9：基础服务只保留课前提醒 / 课后反馈，报名跟进已归赛事任务 */
 click('[data-module="basic"]');
-assert(txt('#content').includes('基础服务')&&txt('#content').includes('不属于赛事任务'),'V8 basic service tab shows follow-ups moved out of race');
+assert(txt('#content').includes('基础服务')&&txt('#content').includes('课前提醒')&&txt('#content').includes('课后反馈'),'V9 basic service tab shows 课前提醒 / 课后反馈');
+assert(doc.querySelectorAll('.bs-card').length===2,'V9 basic service has exactly two stat cards');
 assert(doc.querySelector('#btnAddFollow'),'add follow-up entry present in 基础服务 tab');
 assert(!txt('#content').includes('关键节点</div>'),'old key-node column removed');
 const doneBtn=doc.querySelector('[data-fudone]');
@@ -192,7 +193,8 @@ assert(!doc.querySelector('[data-fudone="'+doneId+'"]'),'completed follow-up rem
 click('#btnAddFollow');
 setVal('#feType','课前提醒');
 setVal('#feDate','2026-12-01');
-assert(txt('#modalBody').includes('报名跟进')&&txt('#modalBody').includes('课后反馈'),'three standard types selectable');
+const feOpts=Array.from(doc.querySelectorAll('#feType option')).map(o=>o.textContent);
+assert(feOpts.length===2&&feOpts.includes('课前提醒')&&feOpts.includes('课后反馈'),'V9 basic editor offers only its own two types');
 const afb=doc.querySelectorAll('#modalFoot button'); afb[afb.length-1].click();
 assert(txt('#toast').includes('已添加'),'new follow-up added');
 console.log('✓ follow-up tasks replace key-node reminders');
@@ -655,6 +657,66 @@ assert(txt('#toast').includes('结项报告已下载'),'V7 final report download
 assert(lastDownload7.includes('学生结项报告')&&lastDownload7.includes('附件清单')&&lastDownload7.includes('沟通记录')&&lastDownload7.includes('成绩记录')&&lastDownload7.includes('课消明细'),'V7 final report covers archive sections + attachment list');
 click('#modalClose');
 console.log('✓ V7 coupons / hours layout / star mgmt / internal / centering / comm memory / final report');
+
+/* 18. V9：9 类任务按业务归属分三模块 + 学生档案任务清单 */
+const css9=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
+const V9_ALL=['报名跟进','准考证下载','考前提醒','作品提交','每周错题归因更新','连续缺勤补课方案','模考下滑三方沟通','课前提醒','课后反馈'];
+/* ① 数据：9 类都按学生生成待办 */
+assert(W.eval('followUpItems().length')>=100,'V9 nine task types generate per-student todos');
+assert(W.eval('followUpItems().filter(function(x){return x.type==="准考证下载"}).length')>0,'V9 准考证下载 generated');
+assert(W.eval('followUpItems().filter(function(x){return x.type==="连续缺勤补课方案"}).length')>0,'V9 连续缺勤补课方案 generated');
+assert(W.eval('followUpItems().filter(function(x){return x.type==="模考下滑三方沟通"}).length')>0,'V9 模考下滑三方沟通 generated');
+assert(W.eval('followAggregates(allModuleTasks()).length')===9,'V9 nine aggregate rows');
+assert(W.eval('allModuleTasks().filter(function(t){return t.module==="race"}).length')>0,'V9 race module receives standard tasks');
+/* ② 三模块各自显示归属任务 */
+click('#nav .nav-item[data-page="events"]');
+click('[data-module="race"]');
+const raceCards9=Array.from(doc.querySelectorAll('.bs-card')).map(c=>c.textContent).join('');
+assert(V9_ALL.slice(0,4).every(t=>raceCards9.includes(t)),'V9 race tab lists 报名跟进 / 准考证下载 / 考前提醒 / 作品提交');
+assert(!raceCards9.includes('课前提醒')&&!raceCards9.includes('课后反馈'),'V9 race tab does not show basic service types');
+assert(doc.querySelectorAll('.bs-card').length===4&&txt('#content').includes('赛事服务任务'),'V9 race tab has four stat cards + panel');
+click('[data-module="dynamic"]');
+const dynCards9=Array.from(doc.querySelectorAll('.bs-card')).map(c=>c.textContent).join('');
+assert(V9_ALL.slice(4,7).every(t=>dynCards9.includes(t)),'V9 dynamic tab lists 每周错题归因更新 / 连续缺勤补课方案 / 模考下滑三方沟通');
+assert(doc.querySelectorAll('.bs-card').length===3&&txt('#content').includes('动态管理待办'),'V9 dynamic tab has three stat cards + panel');
+click('[data-module="basic"]');
+const basicCards9=Array.from(doc.querySelectorAll('.bs-card')).map(c=>c.textContent).join('');
+assert(basicCards9.includes('课前提醒')&&basicCards9.includes('课后反馈')&&doc.querySelectorAll('.bs-card').length===2,'V9 basic tab has exactly two stat cards');
+/* ③ 新增任务编辑器按模块过滤类型 */
+[['race',4],['dynamic',3],['basic',2]].forEach(function(pair){
+  click('[data-module="'+pair[0]+'"]');
+  click('#btnAddFollow');
+  assert(doc.querySelectorAll('#feType option').length===pair[1],'V9 '+pair[0]+' editor offers '+pair[1]+' types');
+  click('#modalClose');
+});
+/* ④ 近期任务四分组 + 聚合行分散到三模块 */
+assert(doc.querySelectorAll('.rp-tbl').length===4,'V9 recent tasks still have four module groups');
+assert(doc.querySelectorAll('.rp-tbl [data-viewagg]').length>=6,'V9 aggregate rows spread across race / dynamic / basic');
+/* ⑤ 学生档案：问卷 → 任务清单 */
+click('#nav .nav-item[data-page="students"]');
+click('#stuBody tr');
+const tabs9=Array.from(doc.querySelectorAll('#saTabs button')).map(b=>b.textContent.trim());
+assert(tabs9.includes('任务清单')&&!tabs9.includes('问卷'),'V9 archive tab renamed 问卷 → 任务清单');
+click('[data-satab="tasks"]');
+const stk9=txt('#saContent');
+assert(doc.querySelectorAll('.stk-row').length>0,'V9 task list shows pending rows');
+assert(stk9.includes('待完成')&&stk9.includes('已完成')&&stk9.includes('已逾期'),'V9 task list has three counters');
+assert(doc.querySelector('.stk-mod'),'V9 task rows tagged with module label');
+const done9=doc.querySelector('[data-satask-done]');
+assert(done9,'V9 each pending row can be marked done');
+const before9=doc.querySelectorAll('.stk-row').length;
+done9.click();
+assert(doc.querySelectorAll('.stk-row').length===before9-1,'V9 marking done removes row from pending list');
+/* ⑥ 结项报告第十章同步改为待完成清单 */
+click('#modalClose');
+click('#stuBody tr');
+doc.querySelectorAll('#modalFoot button')[0].click();
+assert(lastDownload7.includes('十、学生待完成清单')&&!lastDownload7.includes('十、问卷记录'),'V9 final report chapter 10 is student pending tasks');
+assert(lastDownload7.includes('任务模块')&&lastDownload7.includes('执行说明'),'V9 report task table has module / type / instruction columns');
+click('#modalClose');
+/* ⑦ 样式 */
+assert(/\.stk-row\{/.test(css9)&&/\.fu-race\{/.test(css9),'V9 task-list + module tag styles exist');
+console.log('✓ V9 nine task types across three modules + student task list');
 
 console.log('\n===== ERRORS ('+errors.length+') =====');
 errors.forEach(e=>console.log('✗',e));
