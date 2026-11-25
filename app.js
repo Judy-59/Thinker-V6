@@ -2076,6 +2076,27 @@ function mkTask(id,module,title,desc,due,assign,star,comp,freq){
   return {id,module,title,desc:desc||'',due:duestr(due),assign,star,comp,freq,done,
     total:assign.length,pct:assign.length?Math.round(done/assign.length*100):0,undone:assign.length-done};
 }
+/* 赛事近期任务聚焦：仅当前选中竞赛的「配置节点 + 发布的所属任务」，按学生跟踪完成进度。
+   节点用稳定 id（NODE_<compId>_<节点名>）以便逐生标记完成；切换竞赛即切换展示内容。 */
+function raceFocusTasks(comp){
+  if(!comp) return [];
+  const assign=studentsOfProgram(comp.program);
+  const out=[];
+  (comp.nodes||[]).forEach(n=>{
+    const nid='NODE_'+comp.id+'_'+n.n;
+    out.push(mkTask(nid,'race',n.n,'赛事节点 · '+comp.name,n.date,assign,null,comp));
+  });
+  (state.publishedTasks||[]).forEach(p=>{
+    if(p.type!=='race')return;
+    const belongs=p.compId===comp.id
+      ||(p.scope==='program'&&p.scopeValue===comp.program)
+      ||((p.title+p.note).includes(comp.program));
+    if(!belongs)return;
+    const pa=(p.sids||[]).map(sid=>state.students.find(x=>x.id===sid)).filter(Boolean);
+    out.push(mkTask('PUB_'+p.id,'race',p.title,p.note,p.due,pa,null,comp));
+  });
+  return out;
+}
 function duestr(v){ return v||today(); }
 function unfinishedRows(list){
   const rows=[];
@@ -2118,7 +2139,11 @@ function evRemindHTML(list){
 function renderEvents(){
   const ranges=[[1,'近1天'],[7,'近7天'],[30,'近30天'],[9999,'全部']];
   const tasks=allModuleTasks();
-  const recent=tasks.filter(t=>taskRange>=9999||daysUntil(t.due)<=taskRange).sort((a,b)=>daysUntil(a.due)-daysUntil(b.due));
+  /* 近期任务：赛事任务分组按选中竞赛聚焦「配置节点 + 发布所属任务」，剔除与具体赛事无关的标准任务；
+     其它模块（动态管理 / 促签 / 基础服务）仍是全局任务口径 */
+  const focusedComp=compById(activeComp)||visibleComps()[0]||(state.competitions||[])[0];
+  const recentSource=[...tasks.filter(t=>t.module!=='race'),...raceFocusTasks(focusedComp)];
+  const recent=recentSource.filter(t=>taskRange>=9999||daysUntil(t.due)<=taskRange).sort((a,b)=>daysUntil(a.due)-daysUntil(b.due));
   const un=unfinishedRows(tasks);
   return `
   <div class="page-head"><div class="page-title">赛事与任务</div>
@@ -2128,7 +2153,7 @@ function renderEvents(){
     <button data-eview="publish" class="${eventView==='publish'?'active':''}">任务发布</button>
   </div>
   ${eventView==='decode'?renderDecodeModule():renderPublishModule(ranges,tasks)}
-  ${renderRecentSection(ranges,tasks,recent,un)}`;
+  ${renderRecentSection(ranges,recentSource,recent,un,focusedComp)}`;
 }
 
 /* ============ 顶层视图一：赛事解读（节点时间线 + 官网 + 规则 + 话术） ============ */
@@ -2146,7 +2171,8 @@ function renderDecodeModule(){
     const dateTxt=`${n.date.slice(5).replace('-','/')}${du<0?' · 逾期'+Math.abs(du)+'天':du===0?' · 今天':' · 剩'+du+'天'}`;
     return `<div class="ev2-node ${done?'done':cur?'cur':over?'over':''}">
       <div class="ev2-node-dot">${done?'<svg viewBox="0 0 24 24"><path d="M5 13l5 5L19 7"/></svg>':''}</div>
-      <div class="ev2-node-body"><div class="ev2-node-line"><span class="ev2-node-name">${n.n}${cur?'<span class="ev2-now">当前</span>':''}</span><span class="ev2-node-date${over?' od':''}">${dateTxt}</span></div></div>
+      <div class="ev2-node-body"><div class="ev2-node-line"><span class="ev2-node-name">${saEsc(n.n)}${cur?'<span class="ev2-now">当前</span>':''}</span><span class="ev2-node-date${over?' od':''}">${dateTxt}</span>
+        <span class="ev2-node-ops"><button class="ev2-ico" data-nodeedit="${i}" title="编辑节点">✎</button><button class="ev2-ico danger" data-nodedel="${i}" title="删除节点">✕</button></span></div></div>
     </div>`;
   }).join('')||'<div class="ev2-empty">暂无节点，点右上「+ 节点」添加</div>';
   /* 话术：按类型分组 */
@@ -2481,11 +2507,15 @@ function recentAggRow(t){
     <td class="rp-num ${t.undone?'warn':''}"><b>${t.undone}</b><div class="rp-cap">${caps[2]}</div></td>
     <td class="rp-action">${btn}</td></tr>`;
 }
-function renderRecentSection(ranges,tasks,recent,un){
+function renderRecentSection(ranges,tasks,recent,un,focusedComp){
   const mods=[['race','赛事任务'],['dynamic','学习动态管理任务'],['promo','促签任务'],['basic','基础服务']];
-  const aggs=followAggregates(tasks), plain=recent.filter(t=>!isFollowTask(t));
-  const grouped=k=>[...aggs.filter(a=>a.module===k),...plain.filter(t=>t.module===k)];
-  const allList=[...aggs,...plain];
+  /* 赛事任务分组按时间窗从聚焦数据源取；其余模块用全局任务。
+     赛事分组只放「配置节点 + 发布所属任务」，不再混入 9 类标准跟进任务。 */
+  const raceRecent=recent.filter(t=>t.module==='race');
+  const otherTasks=tasks.filter(t=>t.module!=='race');
+  const aggs=followAggregates(otherTasks), plain=recent.filter(t=>!isFollowTask(t));
+  const grouped=k=>k==='race'?raceRecent:[...aggs.filter(a=>a.module===k),...plain.filter(t=>t.module===k)];
+  const allList=[...aggs.filter(a=>a.module!=='race'),...plain];
   const summary=mods.map(([k,lb])=>{
     const list=grouped(k), total=list.reduce((a,t)=>a+t.total,0), done=list.reduce((a,t)=>a+t.done,0);
     const pct=total?Math.round(done/total*100):0;
@@ -2501,8 +2531,9 @@ function renderRecentSection(ranges,tasks,recent,un){
         ${list.slice(0,6).map(recentAggRow).join('')||'<tr><td colspan="5" class="rp-empty">当前时间窗内无任务</td></tr>'}
       </tbody></table></div></div>`;
   }).join('');
+  const raceHint=focusedComp?`赛事任务仅显示「${saEsc(focusedComp.name)}」的配置节点与发布任务，切换赛事即切换`:'赛事任务按配置节点与发布任务汇总';
   return `<div class="card ev2-card recent-card">
-    <div class="sec-head"><div class="sec-title">近期任务 <span class="hint">按任务汇总 · 点击查看未完成名单</span></div>
+    <div class="sec-head"><div class="sec-title">近期任务 <span class="hint">${raceHint} · 点击查看未完成名单</span></div>
       <span class="ev2-panel-actions"><div class="seg mini" id="taskRanges">${ranges.map(([n,l])=>`<button data-taskrange="${n}" class="${taskRange===n?'active':''}">${l}</button>`).join('')}</div>
       <select id="exportTaskSelect" class="export-task-sel" title="选择要导出的任务"><option value="">全部任务（${un.length} 条未完成）</option>${tasks.map(t=>`<option value="${t.id}">${trim2(t.title,18)} · ${MOD_LABEL[t.module]||'任务'}</option>`).join('')}</select>
       <button class="btn btn-primary btn-sm" id="btnExportUnfinished">导出未完成名单</button></span></div>
@@ -2837,14 +2868,31 @@ function openCompEditor(){
   const bindDetect=()=>{ const info=catInfo($('#ceProg').value); $('#ceL1').value=info.l1; $('#ceL2').value=info.l2==='待补充'?'':info.l2; $('#ceHint').textContent=`自动识别：${info.l1} / ${info.l2}${info.l1==='未分类'?'（未匹配到规则，请手动填写）':''}`; };
   $('#ceProg').oninput=bindDetect; $('#ceProg').onblur=bindDetect;
 }
-function openNodeEditor(){
+function openNodeEditor(idx){
   const comp=compById(activeComp); if(!comp)return;
-  openModal('新增时间线节点 · '+comp.name,`<div class="field"><label>节点名称</label><input id="neName" placeholder="如 中期材料提交 / 出分"></div>
-    <div class="field"><label>日期</label><input type="date" id="neDate" value="${today()}"></div>`,
-  [{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'添加节点',cls:'btn-primary',fn:()=>{
-    const n=$('#neName').value.trim(), d=$('#neDate').value; if(!n){toast('请填写节点名称');return;}
-    comp.nodes.push({n,date:d,done:false}); comp.nodes.sort((a,b)=>a.date.localeCompare(b.date));
-    save(); closeModal(); $('#content').innerHTML=renderEvents(); bindPage(); toast('节点已添加');
+  const editing=idx!=null&&comp.nodes[idx];
+  const n0=editing?comp.nodes[idx]:null;
+  openModal((editing?'编辑':'新增')+'时间线节点 · '+comp.name,`<div class="dm-form">
+    <div class="field"><label>节点名称 <em>*</em></label><input id="neName" value="${saEsc(n0?.n||'')}" placeholder="如 中期材料提交 / 出分"></div>
+    <div class="field"><label>日期 <em>*</em></label><input type="date" id="neDate" value="${n0?.date||today()}"></div>
+    <label class="dm-label"><input type="checkbox" id="neDone" ${n0?.done?'checked':''} style="width:auto;margin-right:6px"> 标记为已完成节点</label>
+  </div>`,
+  [{t:'取消',cls:'btn-ghost',fn:closeModal},{t:editing?'保存':'添加节点',cls:'btn-primary',fn:()=>{
+    const n=$('#neName').value.trim(), d=$('#neDate').value, done=$('#neDone')?.checked||false;
+    if(!n){toast('请填写节点名称');return;}
+    if(!d){toast('请选择日期');return;}
+    if(editing)Object.assign(n0,{n,date:d,done});
+    else comp.nodes.push({n,date:d,done});
+    comp.nodes.sort((a,b)=>a.date.localeCompare(b.date));
+    save(); closeModal(); $('#content').innerHTML=renderEvents(); bindPage(); toast(editing?'节点已更新':'节点已添加');
+  }}]);
+}
+function delNode(idx){
+  const comp=compById(activeComp); if(!comp)return;
+  const n=comp.nodes[idx]; if(!n)return;
+  openModal('删除节点',`<div style="font-size:13px;color:var(--ink2)">确认删除节点「${saEsc(n.n)}」（${fmtDate(n.date)}）？删除后该节点不再出现在时间线与近期任务中。</div>`,
+  [{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'确认删除',cls:'btn-primary',fn:()=>{
+    comp.nodes.splice(idx,1); save(); closeModal(); $('#content').innerHTML=renderEvents(); bindPage(); toast('节点已删除');
   }}]);
 }
 function openTaskEditor(taskId){
@@ -3115,6 +3163,8 @@ document.addEventListener('click',e=>{
   const co=e.target.closest('[data-comp]'); if(co){activeComp=co.dataset.comp;$('#content').innerHTML=renderEvents();bindPage();return;}
   const et=e.target.closest('[data-edittask]'); if(et){openTaskEditor(et.dataset.edittask);return;}
   const dt=e.target.closest('[data-deltask]'); if(dt){delTask(dt.dataset.deltask);return;}
+  const ne=e.target.closest('[data-nodeedit]'); if(ne){openNodeEditor(+ne.dataset.nodeedit);return;}
+  const nd=e.target.closest('[data-nodedel]'); if(nd){delNode(+nd.dataset.nodedel);return;}
   const os=e.target.closest('[data-openstar]'); if(os){openStarGroup(os.dataset.openstar);return;}
   const sa=e.target.closest('[data-showall]'); if(sa){
     const kind=sa.dataset.showall;

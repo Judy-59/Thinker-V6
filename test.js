@@ -717,7 +717,7 @@ assert(basicCards9.includes('课前提醒')&&basicCards9.includes('课后反馈'
 });
 /* ④ 近期任务四分组 + 聚合行分散到三模块 */
 assert(doc.querySelectorAll('.rp-tbl').length===4,'V9 recent tasks still have four module groups');
-assert(doc.querySelectorAll('.rp-tbl [data-viewagg]').length>=6,'V9 aggregate rows spread across race / dynamic / basic');
+assert(doc.querySelectorAll('.rp-tbl [data-viewagg]').length>=5,'V12 aggregate rows in dynamic / basic (race now shows configured nodes + published tasks)');
 /* ⑤ 学生档案：问卷 → 任务清单 */
 click('#nav .nav-item[data-page="students"]');
 click('#stuBody tr');
@@ -811,6 +811,47 @@ const editBtn11=doc.querySelector('[data-editpub]'); assert(editBtn11,'V11 edit 
 const delBtn11=doc.querySelector('[data-delpub]'); assert(delBtn11,'V11 delete button present');
 assert(/\.pub-form\{/.test(css11)&&/\.scr-grid\{/.test(css11),'V11 publish form + script styles exist');
 console.log('✓ V11 decode view + task publishing with four types / DDL / four scopes');
+
+/* 20. V12：卡片间距 / 近期任务按竞赛聚焦 / 节点增减 / 输入美化 / 档案换行 */
+const css12=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
+/* ① 降星审批卡片间距均匀：左右两列均用 flex gap，去掉各自 margin 堆叠 */
+assert(/\.dm-main\{display:flex;flex-direction:column;gap:/.test(css12),'V12 demotion card main uses flex gap');
+assert(/\.dm-meta\{[^}]*margin-top:0/.test(css12)&&/\.dm-flow\{[^}]*margin-top:0/.test(css12),'V12 demotion card margins reset');
+assert(/\.dm-side\{[^}]*justify-content:space-between/.test(css12),'V12 demotion side evenly distributed');
+/* ② 近期任务：赛事分组 = 当前竞赛的配置节点 + 发布任务，不含标准「作品提交」 */
+click('#nav .nav-item[data-page="events"]');
+assert(W.eval('typeof raceFocusTasks==="function"'),'V12 raceFocusTasks helper exists');
+/* 选中 AMC10：赛事聚焦任务里含其配置节点，不含其它赛事节点，也不含标准任务 */
+const focusC1=W.eval('raceFocusTasks(compById("C1")).map(function(t){return t.title})');
+assert(focusC1.includes('考前冲刺')&&focusC1.includes('正式考试'),'V12 AMC10 focus tasks include its configured nodes');
+assert(!focusC1.some(function(t){return /报名跟进|准考证下载|考前提醒|作品提交/.test(t)}),'V12 focus tasks exclude 9 standard follow-up types');
+const focusC4=W.eval('raceFocusTasks(compById("C4")).map(function(t){return t.title})');
+assert(focusC4.includes('案例初稿')&&focusC4.includes('区域赛')&&!focusC4.includes('考前冲刺'),'V12 switching competition switches focused nodes');
+/* 发布一个 race 类型 + AMC10 项目的任务，应进入 AMC10 聚焦清单；切到 CTB 则不出现 */
+click('#eventViewTabs [data-eview="publish"]');
+setVal('#pubType','race');
+setVal('#pubTitle','V12赛事项目任务');
+const pscope12=doc.querySelector('input[name="pubScope"][value="program"]'); pscope12.checked=true; pscope12.dispatchEvent(new window.Event('change',{bubbles:true}));
+setVal('#pubProgram','AMC10');
+doc.querySelector('#btnPublish').click();
+assert(W.eval('raceFocusTasks(compById("C1")).some(function(t){return t.title==="V12赛事项目任务"})'),'V12 published race program task appears in matching comp focus');
+assert(!W.eval('raceFocusTasks(compById("C2")).some(function(t){return t.title==="V12赛事项目任务"})'),'V12 published task absent in other comp focus');
+/* ③ 赛事解读节点可增减：编辑/删除按钮 + 事件委托 + 编辑弹窗含完成勾选 */
+if(doc.querySelector('#eventViewTabs [data-eview="decode"]:not(.active)'))click('#eventViewTabs [data-eview="decode"]');
+assert(doc.querySelector('[data-nodeedit]')&&doc.querySelector('[data-nodedel]'),'V12 node edit/delete buttons present');
+click('[data-nodeedit="0"]');
+assert(doc.querySelector('#neName')&&doc.querySelector('#neDone'),'V12 node editor supports name + done flag');
+click('#modalClose');
+/* 删除一个节点后数量减一，再撤销式恢复（直接改数据）以保证后续用例稳定 */
+const nodeCntBefore12=W.eval('compById("C1").nodes.length');
+click('[data-nodedel="0"]');
+doc.querySelectorAll('#modalFoot button')[1].click();
+assert(W.eval('compById("C1").nodes.length')===nodeCntBefore12-1,'V12 node deletion reduces node count');
+W.eval('compById("C1").nodes.push({n:"临时节点",date:today(),done:false})');
+/* ④ 输入美化 + 档案换行样式存在 */
+assert(/input::placeholder,textarea::placeholder\{color:/.test(css12),'V12 input beautify placeholder style present');
+assert(/\.sa-tl-text,\.sa-note,\.gr-hw-eval,\.sa-table td[^}]*white-space:pre-wrap/.test(css12),'V12 archive text keeps line breaks');
+console.log('✓ V12 card spacing + comp-focused recent tasks + node CRUD + input beautify + archive line breaks');
 
 console.log('\n===== ERRORS ('+errors.length+') =====');
 errors.forEach(e=>console.log('✗',e));

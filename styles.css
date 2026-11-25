@@ -1090,15 +1090,16 @@ body{background:var(--bg);background-image:none}
 .dm-stats .dm-stats-note{grid-column:1/-1;background:#eef9f3;border-color:#dcefe5;font-size:11.5px;color:var(--ink2);padding:8px 12px}
 .dm-stats .dm-stats-note b{display:inline;font-size:12px;color:#117a53;margin:0}
 .dm-list{display:flex;flex-direction:column;gap:10px}
-.dm-row{display:grid;grid-template-columns:1fr 268px;gap:14px;border:1px solid var(--line);border-radius:10px;padding:13px 15px;background:#fff}
+.dm-row{display:grid;grid-template-columns:1fr 268px;gap:20px;align-items:stretch;border:1px solid var(--line);border-radius:10px;padding:15px 16px;background:#fff}
 .dm-row:hover{border-color:#b9e5d1}
-.dm-title{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:13.5px}
+.dm-main{display:flex;flex-direction:column;gap:11px}
+.dm-title{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:13.5px;margin:0}
 .dm-title>b{font-size:14px;color:#1f2d28}
 .dm-star-flow{display:inline-flex;align-items:center;gap:5px}
 .dm-star-flow i{font-style:normal;color:var(--ink3)}
-.dm-meta{font-size:11px;color:var(--ink3);margin-top:4px}
-.dm-reason{font-size:11.5px;color:var(--ink2);line-height:1.6;margin-top:7px;background:#fafcfb;border-left:2px solid #dcefe5;padding:6px 9px;border-radius:0 6px 6px 0}
-.dm-flow{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:10px}
+.dm-meta{font-size:11px;color:var(--ink3);margin-top:0}
+.dm-reason{font-size:11.5px;color:var(--ink2);line-height:1.6;margin-top:0;background:#fafcfb;border-left:2px solid #dcefe5;padding:6px 9px;border-radius:0 6px 6px 0}
+.dm-flow{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:0}
 .dm-step{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;color:var(--ink3);background:#f4f6f7;border-radius:20px;padding:3px 9px 3px 4px}
 .dm-step i{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:#e3e8e9;color:#8b9591;font-style:normal;font-size:10px;font-weight:700}
 .dm-step.on{background:#eef9f3;color:#117a53}
@@ -1106,11 +1107,11 @@ body{background:var(--bg);background-image:none}
 .dm-step.cur{background:#e6f7f0;color:#0b6c46;font-weight:700;box-shadow:inset 0 0 0 1px #a5dcc2}
 .dm-step.cur i{background:#0b6c46;color:#fff}
 .dm-flow em{font-style:normal;color:#c4cfca;font-size:12px}
-.dm-side{display:flex;flex-direction:column;gap:6px;justify-content:center;border-left:1px dashed var(--line);padding-left:14px}
-.dm-kv{display:flex;flex-direction:column;gap:1px}
+.dm-side{display:flex;flex-direction:column;gap:9px;justify-content:space-between;border-left:1px dashed var(--line);padding-left:16px}
+.dm-kv{display:flex;flex-direction:column;gap:3px;padding:1px 0}
 .dm-kv span{font-size:10.5px;color:var(--ink3)}
-.dm-kv b{font-size:12px;color:#1f2d28;font-weight:600}
-.dm-ops{display:flex;gap:5px;flex-wrap:wrap;margin-top:5px}
+.dm-kv b{font-size:12px;color:#1f2d28;font-weight:600;line-height:1.45}
+.dm-ops{display:flex;gap:5px;flex-wrap:wrap;margin-top:2px;padding-top:9px;border-top:1px dashed var(--line)}
 .dm-ops .btn{padding:4px 9px;font-size:11px}
 .dm-wait{font-size:11px;color:var(--ink3);background:#f7faf8;padding:5px 8px;border-radius:6px}
 /* 弹窗表单：单列，避免被网格挤成两半 */
@@ -1153,7 +1154,7 @@ body{background:var(--bg);background-image:none}
 .dm-hit b{color:#b45309;font-weight:700;white-space:nowrap}
 .dm-hit em{font-style:normal;color:var(--ink3);font-size:11px}
 .dm-hits-none{font-size:11.5px;color:var(--ink2);line-height:1.7;margin-top:5px}
-.dm-hits.compact{padding:7px 9px;margin:6px 0}
+.dm-hits.compact{padding:8px 10px;margin:0}
 .dm-hits.compact .dm-hits-title{font-size:11.5px}
 .dm-hits.compact .dm-hit{padding:4px 8px;font-size:11px}
 
@@ -1315,3 +1316,40 @@ body{background:var(--bg);background-image:none}
 .pub-hint{font-size:12px;color:var(--ink3)}
 /* 发布待办标签 / 续费跟进模块 */
 .fu-tag.fu-pub{background:#eef2ff;color:#4f46e5}
+
+/* ============ V12：输入控件美化 + 档案文本保留换行 ============ */
+/* 统一填写框质感：柔和边框、轻微立体、悬浮与聚焦反馈 */
+.field input[type=text],.field input[type=date],.field input[type=number],.field select,.field textarea,
+.sa-form-row input,.sa-form-row select,.sa-form-row textarea,
+.dm-textarea,.dm-select,.mini-input,.pub-val,.export-task-sel,
+input[type=text],input[type=date],input[type=number],textarea,select{
+  border-radius:9px;
+  border:1px solid #d9e3de;
+  background:linear-gradient(180deg,#fff,#fbfefc);
+  box-shadow:0 1px 2px rgba(16,60,42,.03),inset 0 1px 0 rgba(255,255,255,.7);
+  transition:border-color .15s,box-shadow .15s;
+  color:#1f2d28;
+}
+.field input[type=text]:hover,.field input[type=date]:hover,.field input[type=number]:hover,.field select:hover,.field textarea:hover,
+.sa-form-row input:hover,.sa-form-row select:hover,.sa-form-row textarea:hover,
+.dm-textarea:hover,.dm-select:hover,.mini-input:hover,.pub-val:hover,.export-task-sel:hover,
+input[type=text]:hover,input[type=date]:hover,input[type=number]:hover,textarea:hover,select:hover{
+  border-color:#a9cdbc;
+}
+.field input[type=text]:focus,.field input[type=date]:focus,.field input[type=number]:focus,.field select:focus,.field textarea:focus,
+.sa-form-row input:focus,.sa-form-row select:focus,.sa-form-row textarea:focus,
+.dm-textarea:focus,.dm-select:focus,.mini-input:focus,.pub-val:focus,.export-task-sel:focus,
+input[type=text]:focus,input[type=date]:focus,input[type=number]:focus,textarea:focus,select:focus{
+  border-color:var(--brand);
+  box-shadow:0 0 0 3px var(--brand-l),0 1px 2px rgba(16,60,42,.05);
+  outline:none;
+}
+input::placeholder,textarea::placeholder{color:#aeb8b3}
+input:focus::placeholder,textarea:focus::placeholder{color:#c6cec9}
+/* 学生档案：一切记录文本保留原始换行与空格 */
+.sa-tl-text,.sa-note,.gr-hw-eval,.sa-table td,.sa-fields b,.agg-row-meta,.dm-readonly{white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* ============ V12：赛事解读节点可增减 —— 节点行操作按钮 ============ */
+.ev2-node-ops{display:inline-flex;gap:2px;margin-left:2px;opacity:.35;transition:opacity .15s}
+.ev2-node:hover .ev2-node-ops{opacity:1}
+.ev2-node-ops .ev2-ico{width:22px;height:22px}
