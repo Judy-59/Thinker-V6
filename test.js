@@ -1,0 +1,641 @@
+const fs = require('fs');
+const path = require('path');
+const { JSDOM } = require('jsdom');
+
+const dir = __dirname;
+const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+const taxJs = fs.readFileSync(path.join(dir, 'taxonomy-data.js'), 'utf8');
+const js = fs.readFileSync(path.join(dir, 'app.js'), 'utf8');
+
+const errors = [];
+const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true, url: 'http://localhost:8899/' });
+const { window } = dom;
+window.addEventListener('error', e => errors.push('window error: ' + e.message));
+window.print = () => {};
+window.URL.createObjectURL = () => 'blob:test';
+window.URL.revokeObjectURL = () => {};
+window.HTMLAnchorElement.prototype.click = function(){};
+Object.defineProperty(window.navigator, 'clipboard', { value: { writeText: () => Promise.resolve() }, configurable: true });
+
+try { window.eval(taxJs); window.eval(js); } catch(e) { console.error('FATAL:', e.stack); process.exit(1); }
+
+const doc = window.document;
+const W = window;
+const click = sel => { const el = doc.querySelector(sel); if(!el) throw new Error('missing '+sel); el.click(); };
+const txt = sel => (doc.querySelector(sel)?.textContent || '').trim();
+const setVal = (sel,v) => { const el=doc.querySelector(sel); if(!el) throw new Error('missing '+sel); el.value=v; el.dispatchEvent(new window.Event('input',{bubbles:true})); return el; };
+const assert = (cond,msg) => { if(!cond) errors.push('ASSERT FAIL: '+msg); };
+
+/* 1. 品牌改名 + 名单脱敏 */
+assert(doc.title.includes('学习管理平台')&&!doc.title.includes('星航'),'brand renamed in title');
+assert(txt('.brand-name').includes('学习管理平台'),'brand renamed in sidebar');
+assert(!txt('#content').includes('把时间从'),'old subtitle removed');
+assert(doc.querySelectorAll('.kpi').length===4,'4 clickable star KPI cards');
+assert(doc.querySelectorAll('#dashCats button').length===4,'4 category tabs');
+console.log('✓ brand rename + dashboard structure');
+
+/* 名单行不展示头像和学校（点击档案才展示） */
+click('#nav .nav-item[data-page="students"]');
+const firstRow=doc.querySelector('#stuBody tr');
+assert(firstRow&&firstRow.querySelector('.person-cell'),'student row uses person-cell (no avatar/school)');
+assert(!firstRow.querySelector('.mini-av'),'no avatar shown in list');
+assert(!firstRow.textContent.includes('中学')&&!firstRow.textContent.includes('附中')&&!firstRow.textContent.includes('外国语'),'no school name shown in list');
+assert(txt('#content').includes('最近任务')&&doc.querySelector('#stuBody .recent-task'),'roster shows recent task column');
+click('#stuBody tr');
+assert(txt('#modalBody').includes('中学')||txt('#modalBody').includes('附中')||txt('#modalBody').includes('学校')||txt('#modalBody').includes('外国语'),'school shown after clicking into detail');
+click('#modalClose');
+console.log('✓ roster desensitization (avatar/school hidden until click)');
+
+/* 2. 课程进度 + 最近任务（原关键指标列） */
+click('#nav .nav-item[data-page="dashboard"]');
+const allTbl=txt('#dashTableWrap');
+assert(allTbl.includes('课程进度'),'dashboard shows course progress');
+assert(allTbl.includes('最近任务')&&doc.querySelector('#dashTableWrap .recent-task'),'dashboard shows recent task column');
+assert(allTbl.includes('81%')||allTbl.includes('/24')||allTbl.includes('/25'),'progress numbers present');
+click('#dashCats button[data-cat="project"]');
+const projTbl=txt('#dashTableWrap');
+assert(projTbl.includes('作业文档')&&projTbl.includes('下次课作业'),'project dashboard shows docs + next homework');
+assert(!projTbl.includes('模考变化')&&!projTbl.includes('正确率'),'project dashboard hides score/accuracy');
+click('#dashCats button[data-cat="all"]');
+console.log('✓ course progress + recent task replaces key metric');
+
+/* 3. 提醒时间维度 1/7/30/全部 + 独立搜索 */
+assert(doc.querySelectorAll('#remRanges button').length===4,'4 reminder ranges');
+assert(txt('#remRanges').includes('1天')&&txt('#remRanges').includes('7天')&&txt('#remRanges').includes('30天')&&txt('#remRanges').includes('全部'),'range labels 1/7/30/all');
+const ranges=W.eval('Array.from(window.document.querySelectorAll("#remRanges button")).map(b=>b.dataset.range)');
+assert(JSON.stringify(ranges)==='["1","7","30","9999"]','range values correct');
+click('#remRanges button[data-range="1"]');
+const rem1=txt('#dashRemindWrap');
+click('#remRanges button[data-range="9999"]');
+const remAll=txt('#dashRemindWrap');
+assert(remAll.length>=rem1.length,'all range >= 1-day range');
+// 提醒搜索独立，不影响学生表
+const beforeStu=txt('#dashTableWrap');
+setVal('#remSearch','王梓涵');
+assert(txt('#dashRemindWrap').includes('王梓涵'),'reminder search works');
+assert(txt('#dashTableWrap')===beforeStu,'reminder search does not filter student table');
+setVal('#remSearch','');
+console.log('✓ reminder time ranges + independent search');
+
+/* 4. V7 星级管理：只保留评级通知 + 降星审批，前两个模块（评定对象 / 自动判定）不再显示 */
+click('#nav .nav-item[data-page="rating"]');
+assert(txt('#pageTitle')==='星级管理'&&txt('#content').includes('星级管理'),'V7 rating renamed to 星级管理');
+assert(doc.querySelector('.rn-card')&&doc.querySelector('.dm-card'),'V7 rating keeps notice + demotion sections');
+assert(!doc.querySelector('#ratingSearch')&&!doc.querySelector('#ratingStudent')&&!doc.querySelector('#autoMetrics')&&!doc.querySelector('#scorePanel'),'V7 first two modules hidden');
+assert(txt('#content').includes('触及的降星条件'),'V7 demotion cards list explicit trigger conditions');
+assert(doc.querySelectorAll('input[type=range][data-m]').length===0,'no manual sliders in rating');
+assert(!doc.querySelector('#btnConfirmStar'),'no manual confirm button');
+console.log('✓ V7 rating renamed + simplified to notice / demotion');
+
+/* 5. 规则配置引擎自动重算 */
+click('#nav .nav-item[data-page="starRules"]');
+const ruleCount=doc.querySelectorAll('[data-editrule]').length;
+click('#btnAddRule');
+setVal('#reVal','50'); setVal('#reReason','测试条件：作业率<50% → 最高一星');
+const foot=doc.querySelectorAll('#modalFoot button'); foot[foot.length-1].click();
+assert(doc.querySelectorAll('[data-editrule]').length===ruleCount+1,'custom rule added');
+setVal('#rw_attendance',10); click('#btnSaveRules');
+assert(txt('#toast').includes('100%'),'weight sum validation');
+setVal('#rw_attendance',35); click('#btnSaveRules');
+assert(!txt('#toast').includes('100%'),'rules saved after fixing weights');
+console.log('✓ rule config editable + auto recompute');
+
+/* 6. 赛事页重构 + 分类表自动识别 */
+click('#nav .nav-item[data-page="events"]');
+assert(txt('#content').includes('各赛事任务完成统计')&&txt('#content').includes('参与人数'),'management stats exists');
+assert(txt('#content').includes('赛事任务')&&txt('#content').includes('学习动态管理任务')&&txt('#content').includes('促签任务'),'three task modules exist');
+assert(txt('#content').includes('节点时间线'),'timeline still present');
+assert(!txt('#content').includes('全部任务与关键节点'),'old node-reminder panel removed');
+assert(txt('#content').includes('近期任务')&&txt('#content').includes('近1天')&&txt('#content').includes('近30天'),'recent task time windows exist');
+assert(doc.querySelectorAll('[data-viewtaskstu]').length>0,'roster buttons present');
+assert(!txt('#content').includes('分类规则表'),'cluttered taxonomy table removed from events page');
+assert(doc.querySelector('#btnScoreLine'),'score line entry present');
+// 真实分类表
+const taxCats=W.eval('window.TAXONOMY_SEED.categories.length');
+const taxNames=W.eval('Object.keys(window.TAXONOMY_SEED.names).length');
+assert(taxCats===10,'10 real first-level categories');
+assert(taxNames===183,'183 real competition names from xlsx');
+// 自动归类
+click('#btnAddComp');
+setVal('#ceProg','BPA');
+assert(doc.querySelector('#ceL1').value==='项目类竞赛'&&doc.querySelector('#ceL2').value==='商业竞赛','auto category from real table (BPA)');
+setVal('#ceProg','AMC10');
+assert(doc.querySelector('#ceL1').value==='考培类竞赛'&&doc.querySelector('#ceL2').value==='数学竞赛','auto category from real table (AMC10)');
+const fb=doc.querySelectorAll('#modalFoot button'); fb[fb.length-1].click();
+// 分数线登记
+click('#btnScoreLine');
+assert(txt('#modalTitle').includes('往年分数线')&&txt('#modalBody').includes('分数线'),'score line editor opens');
+const scoreInputs=doc.querySelectorAll('.sl-comp');
+assert(scoreInputs.length>=4,'score line per competition');
+click('#modalFoot button');
+// 上下架
+const onCount=doc.querySelectorAll('.ev-card').length;
+click('[data-togglecomp]');
+assert(doc.querySelectorAll('.ev-card').length===onCount-1,'competition delisted');
+console.log('✓ events restructure + real taxonomy + score line entry');
+
+/* 7. 报告：家长视角、去目标分、分数线嵌入 */
+click('#nav .nav-item[data-page="reports"]');
+// 项目类周报
+setVal('#cfgStudent','S02'); click('#btnGenReport');
+const projRep=txt('#reportPaper');
+assert(projRep.includes('作业文档')&&projRep.includes('下次课任务'),'project report has docs + next task');
+assert(!projRep.includes('最近测评')&&!projRep.includes('得分 / 目标'),'project report hides score');
+assert(!projRep.includes('往年分数线'),'project report has no score line');
+// 考培类周报
+setVal('#cfgStudent','S01'); click('#btnGenReport');
+const exam=txt('#reportPaper');
+assert(exam.includes('最近测评')&&exam.includes('本次得分'),'exam report keeps mock score');
+assert(!exam.includes('距目标')&&!exam.includes('得分 / 目标')&&!exam.includes('达成度'),'no target score in report');
+assert(exam.includes('正确率')||exam.includes('课程进度'),'exam report shows accuracy + progress');
+// 家长视角：内部话术清除
+const banned=['差异化服务策略','作业拆解到周','错题归因','星级规则','加权','系统建议','学管按当前星级','内部'];
+banned.forEach(w=>assert(!exam.includes(w),'no internal jargon: '+w));
+assert(!exam.includes('AI 辅助生成')&&!exam.includes('需学管确认'),'no AI/internal marks in parent report');
+// 月报分数线嵌入
+click('#periodSwitch .pbtn[data-period="month"]');
+setVal('#cfgType','month');
+click('#btnGenReport');
+const monthRep=txt('#reportPaper');
+assert(monthRep.includes('往年分数线参考'),'month report embeds score lines');
+assert(monthRep.includes('仅供家庭规划参考'),'score line has disclaimer');
+assert(doc.querySelector('#reportPaper.green'),'green report preserved');
+const m=monthRep.match(/累计出勤\s*(\d+)\/(\d+)\s*次（(\d+)%）/);
+assert(m&&Math.round(m[1]/m[2]*100)===+m[3],'attendance rate consistent with counts');
+console.log('✓ parent-facing report + no target + score line embedding');
+
+/* 8. 全部页面可渲染 */
+for(const p of ['dashboard','students','rating','reports','events','ai','integration','rules','starRules']){
+  try{ click(`#nav .nav-item[data-page="${p}"]`); assert(txt('#pageTitle').length>0,p+' title'); }
+  catch(e){ errors.push('nav '+p+': '+e.message); }
+}
+console.log('✓ all pages render');
+
+/* 9. 关键节点提醒 → 报名跟进 / 课前提醒 / 课后反馈 */
+click('#nav .nav-item[data-page="dashboard"]');
+assert(txt('#content').includes('学管跟进任务')&&!txt('#content').includes('关键节点提醒'),'dashboard reminder retitled to follow-up tasks');
+const remText=txt('#dashRemindWrap');
+assert(remText.includes('报名跟进')||remText.includes('课前提醒')||remText.includes('课后反馈'),'standard follow-up types shown in dashboard');
+assert(txt('#dashRemindWrap').includes('王梓涵'),'follow-up tasks still cover students');
+click('#nav .nav-item[data-page="events"]');
+assert(doc.querySelector('#btnAddFollow'),'add follow-up entry present');
+assert(!txt('#content').includes('关键节点</div>'),'old key-node column removed');
+const doneBtn=doc.querySelector('[data-fudone]');
+assert(doneBtn,'follow-up complete button present');
+const doneId=doneBtn.dataset.fudone;
+doneBtn.click();
+assert(txt('#toast').includes('已完成'),'follow-up marked done');
+assert(!doc.querySelector('[data-fudone="'+doneId+'"]'),'completed follow-up removed from list');
+click('#btnAddFollow');
+setVal('#feType','课前提醒');
+setVal('#feDate','2026-12-01');
+assert(txt('#modalBody').includes('报名跟进')&&txt('#modalBody').includes('课后反馈'),'three standard types selectable');
+const afb=doc.querySelectorAll('#modalFoot button'); afb[afb.length-1].click();
+assert(txt('#toast').includes('已添加'),'new follow-up added');
+console.log('✓ follow-up tasks replace key-node reminders');
+
+/* 10. 三模块实时配置 + 近期任务 + 未完成名单导出 */
+click('#nav .nav-item[data-page="events"]');
+assert(doc.querySelectorAll('#moduleTabs button').length===3,'three module tabs');
+click('[data-module="dynamic"]');
+const dynTxt=txt('#content');
+assert(dynTxt.includes('★★★ 三星')&&dynTxt.includes('★★ 二星')&&dynTxt.includes('★ 一星'),'three star tiers configured');
+assert(dynTxt.includes('主动触达 ≥1 次（学管先发起）')&&dynTxt.includes('证据型反馈给家长 1 条（带数字与对比）'),'three-star rules present');
+assert(dynTxt.includes('作业催收（要带“具体欠哪次”）')&&dynTxt.includes('出分 48 小时内反馈'),'two-star rules present');
+assert(dynTxt.includes('连续 3 次无回应 → 沟通前端是否需要介入')&&dynTxt.includes('家长不回也照发，免责留痕'),'one-star rules present');
+const dynRuleCount=doc.querySelectorAll('[data-editdyn]').length;
+click('[data-adddyn="three"]');
+setVal('#drTitle','测试：主动触达复盘'); setVal('#drDue','1');
+const drb=doc.querySelectorAll('#modalFoot button'); drb[drb.length-1].click();
+assert(doc.querySelectorAll('[data-editdyn]').length===dynRuleCount+1,'dynamic rule added live');
+click('[data-module="promo"]');
+click('#btnAddPromo');
+setVal('#pmTitle','测试促签任务');
+const pb=doc.querySelectorAll('#modalFoot button'); pb[pb.length-1].click();
+assert(txt('#content').includes('测试促签任务'),'promo task added live');
+click('[data-module="race"]');
+assert(doc.querySelector('#taskRanges button[data-taskrange="30"]'),'recent task range 30 days');
+click('#taskRanges button[data-taskrange="30"]');
+assert(doc.querySelector('#taskRanges button[data-taskrange="30"]').classList.contains('active'),'recent range switches');
+click('#btnExportUnfinished');
+assert(txt('#toast').includes('已导出'),'unfinished list export works');
+console.log('✓ three modules live config + recent tasks + export');
+
+/* 11. V3.1 ClassIn 风格 + 班级命名 + 课表布局 + 档案录入 */
+click('#nav .nav-item[data-page="dashboard"]');
+assert(doc.querySelector('.hello-card')&&!doc.querySelector('.hello-doodle'),'greeting banner has no hand-drawn mascot');
+assert(doc.querySelector('#brandMark svg'),'brand mark uses clean icon');
+click('#nav .nav-item[data-page="students"]');
+click('#stuBody tr');
+const saTxt=txt('#modalBody');
+assert(doc.querySelectorAll('#saTabs button').length===12,'student archive has 12 sections');
+assert(saTxt.includes('学号')&&saTxt.includes('手机号码')&&saTxt.includes('学管师')&&saTxt.includes('销售')&&saTxt.includes('渠道')&&saTxt.includes('辅导科目'),'archive info header fields present');
+assert(saTxt.includes('就读学校')&&saTxt.includes('中学'),'school shown in archive detail');
+assert(doc.querySelector('.sa-score-table')&&saTxt.includes('考试名称')&&saTxt.includes('考试类型')&&saTxt.includes('排名'),'score table columns present');
+assert(saTxt.includes('成绩记录')&&saTxt.includes('成绩分析'),'score sub-tabs present');
+/* 班级命名规范 */
+click('[data-satab="classes"]');
+const clsTxt=txt('#saContent');
+assert(/20\d{2}年[^\s]+(提高班|暑假班|班)[0-9]{4}/.test(clsTxt),'class name follows 2026年AMC10提高班0918 style');
+/* 课表：日期时间合并 + 教务链接 */
+click('[data-satab="schedule"]');
+assert(doc.querySelector('.sa-sched-row')&&doc.querySelector('.sa-sched-when b')&&doc.querySelector('.sa-sched-when span'),'schedule shows date+time block');
+assert(doc.querySelector('.sa-syslink')&&txt('#saContent').includes('教务系统'),'timetable links to education system');
+assert(txt('#saContent').includes('在教务系统查看/调整课表'),'timetable external link present');
+/* 录入入口（课表除外，因来自教务系统） */
+click('[data-satab="scores"]');
+assert(doc.querySelector('[data-sa-new="score"]'),'score panel has add button');
+const before=doc.querySelectorAll('.sa-score-table tbody tr').length;
+click('[data-sa-new="score"]');
+assert(doc.querySelector('.sa-form')&&doc.querySelectorAll('[data-saf]').length>=8,'score editor form opens');
+setVal('[data-saf="name"]','验收新增考试'); setVal('[data-saf="score"]','99'); setVal('[data-saf="date"]',W.eval('today()'));
+const sab=doc.querySelectorAll('#modalFoot button'); sab[sab.length-1].click();
+assert(doc.querySelectorAll('.sa-score-table tbody tr').length===before+1,'new score saved into archive');
+assert(txt('#saContent').includes('验收新增考试'),'new score rendered');
+click('[data-satab="comm"]');
+assert(doc.querySelector('[data-sa-new="comm"]'),'comm panel has add entry');
+assert(doc.querySelector('#modal').classList.contains('modal-wide'),'archive modal is wide');
+click('#modalClose');
+console.log('✓ ClassIn style + class naming + schedule layout + archive inputs');
+
+/* 12. V4：看板次数口径 / 双搜索框 / 近期任务按项目统计 */
+const css=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
+assert(W.eval('typeof countBar==="function" && typeof attPair==="function" && typeof hwPair==="function"'),'V4 count helpers exist');
+click('#nav .nav-item[data-page="dashboard"]');
+const v4Dash=txt('#dashTableWrap');
+assert(v4Dash.includes('已到/已上')&&v4Dash.includes('完成/总数'),'V4 dashboard headers show count wording');
+assert(/\d+\/\d+/.test(v4Dash),'V4 dashboard shows done/total fractions');
+const v4Row=doc.querySelector('#dashTableWrap tbody tr');
+assert(v4Row&&/\d+\/\d+/.test(v4Row.children[3].textContent)&&/\d+\/\d+/.test(v4Row.children[4].textContent),'V4 attendance + homework cells are fractions');
+const stu0=v4Row.querySelector('.person-name').textContent.trim();
+const prog0=v4Row.querySelector('.person-sub').textContent.split('·')[0].trim();
+const mgr0=doc.querySelector('.mgr-card tbody tr td:first-child b').textContent.trim();
+assert(txt('.dash-total').includes('已到课次')&&txt('.dash-total').includes('作业已完成'),'V4 dashboard summary uses counts');
+assert(/\.dash-view \.prog\{width:34px/.test(css),'V4 dashboard progress bars shortened');
+assert(/\.dash-view \.person-name\{white-space:nowrap/.test(css),'V4 student name kept on one line');
+/* V7：星级页前两模块已隐藏，不再有评定对象搜索；报告中心搜索保持 */
+click('#nav .nav-item[data-page="rating"]');
+assert(!doc.querySelector('#ratingSearch')&&!doc.querySelector('#ratingMatch')&&!doc.querySelector('#ratingStudent'),'V7 rating search / target select removed with first two modules');
+assert(doc.querySelectorAll('.rn-tbl tbody tr').length>0&&doc.querySelectorAll('.dm-row').length>0,'V7 rating renders notice + demotion lists only');
+/* 报告中心搜索 */
+click('#nav .nav-item[data-page="reports"]');
+assert(doc.querySelector('#reportSearch'),'V4 report search box present');
+const repOpts=doc.querySelectorAll('#cfgStudent option').length;
+setVal('#reportSearch','CTB');
+assert(doc.querySelectorAll('#cfgStudent option').length<repOpts&&doc.querySelectorAll('#cfgStudent option').length>0,'V4 report select filtered by project');
+setVal('#reportSearch','');
+assert(doc.querySelectorAll('#cfgStudent option').length===repOpts,'V4 report filter resets');
+/* 近期任务：任务级聚合五列（V5.1 口径） */
+click('#nav .nav-item[data-page="events"]');
+click('#taskRanges button[data-taskrange="9999"]');
+const evV4=txt('#content');
+assert(evV4.includes('总人数')&&evV4.includes('已完成人数')&&evV4.includes('未完成人数')&&evV4.includes('未完成名单')&&evV4.includes('任务 / 项目'),'V5.1 recent tasks use 5-column task stats');
+assert(doc.querySelectorAll('.rp-tbl').length===3,'V5.1 three module groups each have task table');
+assert(doc.querySelectorAll('.rp-tbl .rp-num').length>0,'V5.1 total/done/undone counts rendered');
+assert(doc.querySelector('.rp-tbl [data-viewagg]'),'V5.1 follow-up aggregate rows have name-list button');
+assert(!doc.querySelector('.rp-tbl .rp-pending'),'V5.1 recent tasks no longer spread pending student names');
+console.log('✓ V4 dashboard counts + dual search + task-based recent stats');
+
+/* 13. V5 九项改造 */
+const css5=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
+assert(W.eval('typeof compareStudents==="function" && typeof managerStats==="function"'),'V5 sort + manager stats helpers exist');
+/* ① 看板：去学管列、排序、学管服务数据面板 + 导出 */
+click('#nav .nav-item[data-page="dashboard"]');
+assert(!txt('#dashTableWrap thead').includes('学管'),'V5 dashboard manager column removed');
+assert(doc.querySelector('.mgr-card'),'V5 manager service panel exists');
+const mgrHead=txt('.mgr-card thead');
+assert(mgrHead.includes('当前服务人数')&&mgrHead.includes('当月新签学生数')&&mgrHead.includes('当月结项学生数'),'V5 panel has 3 metrics');
+assert(doc.querySelectorAll('.mgr-card [data-exportmgr]').length>=2,'V5 per-manager + all export buttons');
+click('.mgr-card [data-exportmgr="__all__"]');
+assert(txt('#toast').includes('已导出'),'V5 manager roster export works');
+/* ② 跟进任务栏加宽 */
+assert(/\.g21\{grid-template-columns:1\.35fr 1fr\}/.test(css5),'V5 follow-up column widened');
+/* ⑤⑥ 学生档案：状态筛选、排序、服务状态列 */
+click('#nav .nav-item[data-page="students"]');
+const clsTitles=[...doc.querySelectorAll('#stuBody .stu-cls')].map(e=>e.getAttribute('title')||'');
+assert(clsTitles.length>1&&clsTitles.every((v,i)=>i===0||clsTitles[i-1].localeCompare(v,'zh-CN')<=0),'V5 roster sorted by class first');
+assert(doc.querySelectorAll('#statusFilter button').length===6,'V5 status filter all + 5 statuses');
+const allRows5=doc.querySelectorAll('#stuBody tr').length;
+click('#statusFilter button[data-s="正常结项"]');
+const stCells=[...doc.querySelectorAll('#stuBody tr')].map(r=>r.children[8].textContent.trim());
+assert(stCells.length>0&&stCells.length<=allRows5&&stCells.every(v=>v==='正常结项'),'V5 status filter shows only matching students');
+click('#statusFilter button[data-s="all"]');
+/* ③ 档案信息头新字段 */
+click('#stuBody tr');
+const arc5=txt('#modalBody');
+assert(arc5.includes('导师')&&arc5.includes('考期')&&arc5.includes('服务状态')&&arc5.includes('开课通知'),'V5 archive has mentor / exam date / service status / notice');
+assert(doc.querySelector('[data-sa-field="serviceStatus"]'),'V5 service status editable in archive');
+/* ④ 课消：按课表自动匹配 + 确认 + 二次修改 */
+click('[data-satab="consume"]');
+const cs5=txt('#saContent');
+assert(cs5.includes('待确认消课')&&cs5.includes('按课表自动匹配导师与课时')&&cs5.includes('确认消课'),'V5 consume auto-match panel');
+assert(cs5.includes('手动登记课消'),'V5 manual consume entry preserved');
+const csBefore=doc.querySelectorAll('#saContent .sa-table tbody tr').length;
+assert(doc.querySelector('[data-sa-confirm]'),'V5 confirm-consume button present');
+click('[data-sa-confirm]');
+assert(doc.querySelectorAll('#saContent .sa-table tbody tr').length===csBefore+1,'V5 confirm creates consume record');
+assert(txt('#saContent').includes('课表自动匹配'),'V5 record marks auto-matched source');
+assert(doc.querySelector('[data-sa-edit^="consume"]'),'V5 consume record can be edited again');
+click('[data-sa-edit^="consume"]');
+assert(doc.querySelector('[data-saf="teacher"]')&&doc.querySelector('[data-saf="lessons"]'),'V5 consume edit form exposes mentor + hours');
+setVal('[data-saf="lessons"]','3');
+const c5b=doc.querySelectorAll('#modalFoot button'); c5b[c5b.length-1].click();
+assert(txt('#saContent').includes('3 课时'),'V5 consume manual second edit saved');
+/* ⑦ 作业 / 附件上传入口 */
+click('[data-satab="homework"]');
+assert(doc.querySelector('[data-sa-new="homework"]'),'V5 homework add entry present');
+click('[data-sa-new="homework"]');
+const up1=doc.querySelector('#saUploadFile');
+assert(up1&&up1.type==='file','V5 homework form has real file upload input');
+doc.querySelectorAll('#modalFoot button')[0].click();
+click('#stuBody tr');
+click('[data-satab="files"]');
+assert(doc.querySelector('[data-sa-new="file"]'),'V5 attachment add entry present');
+click('[data-sa-new="file"]');
+assert(doc.querySelector('#saUploadFile')&&doc.querySelector('#saUploadFile').type==='file','V5 attachment form has real file upload input');
+doc.querySelectorAll('#modalFoot button')[0].click();
+click('#modalClose');
+/* ⑧ 节点时间线：日期紧跟节点名、任务内联 */
+click('#nav .nav-item[data-page="events"]');
+assert(doc.querySelector('.ev2-node-line .ev2-node-date')&&doc.querySelector('.ev2-node-tasks'),'V5 timeline date + linked tasks inline per node');
+assert(/\.ev2-node-date\{margin-left:0/.test(css5),'V5 timeline date no longer pushed to far edge');
+/* ⑨ 导出下拉选择任务 */
+const sel5=doc.querySelector('#exportTaskSelect');
+assert(sel5&&sel5.querySelectorAll('option').length>1,'V5 export dropdown lists individual tasks');
+sel5.value=sel5.querySelectorAll('option')[1].value;
+click('#btnExportUnfinished');
+assert(txt('#toast').includes('已导出')&&txt('#toast').includes('（'),'V5 export by selected task works');
+console.log('✓ V5 all nine changes');
+
+/* 14. V5.1 三项改造：近期任务聚合 / 服务数据居中 / 课时统计 */
+const css51=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
+assert(/\.mgr-card \.tbl th,\.mgr-card \.tbl td\{text-align:center\}/.test(css51),'V5.1 manager service panel centered');
+/* ① 近期任务：任务级聚合，名单点击后才展开到学生 */
+click('#nav .nav-item[data-page="events"]');
+click('#taskRanges button[data-taskrange="9999"]');
+const r51=txt('.recent-card');
+assert(r51.includes('近30天需反馈学生人数')&&r51.includes('已反馈人数')&&r51.includes('待反馈人数')&&r51.includes('查看待反馈名单'),'V5.1 feedback row uses 30-day feedback wording');
+assert(r51.includes('总人数')&&r51.includes('查看未完成名单'),'V5.1 other task rows use total/done/undone wording');
+assert(doc.querySelector('.rp-tbl [data-viewagg="课后反馈"]'),'V5.1 feedback aggregate row exists');
+click('.rp-tbl [data-viewagg="课后反馈"]');
+assert(txt('#modalTitle').includes('待完成名单')&&doc.querySelectorAll('#modalBody .list-row').length>0,'V5.1 aggregate name list opens with students');
+assert(doc.querySelector('#modalBody [data-aggdone]'),'V5.1 aggregate list can mark students done');
+click('#modalClose');
+/* 总览仍保持学生粒度 */
+click('#nav .nav-item[data-page="dashboard"]');
+assert(doc.querySelector('#dashTableWrap .recent-task')&&txt('#dashRemindWrap').length>0,'V5.1 dashboard tasks still student-level (unchanged)');
+/* ④ 课时统计面板（V5.2 起迁到工作区独立板块） */
+assert(!doc.querySelector('#content .hours-card'),'V5.2 hours panel no longer on dashboard');
+click('#nav .nav-item[data-page="hours"]');
+assert(txt('#pageTitle')==='课时统计'&&txt('#content').includes('课时统计')&&doc.querySelector('.hours-card'),'V5.1/V5.2 hours panel lives in its own workspace page');
+assert(doc.querySelectorAll('#hoursDim button').length===2&&doc.querySelector('#hoursCompFilter')&&doc.querySelector('#hoursQ')&&doc.querySelector('#btnExportHours')&&doc.querySelector('#btnExportHoursAll'),'V7 hours panel has search / dimension / competition filter / dual exports');
+assert(txt('.hrs-sum-tbl thead').includes('导师')&&txt('.hrs-sum-tbl thead').includes('本月总共课消'),'V7 mentor summary shows monthly total consumption');
+assert(txt('.hrs-sum-tbl tfoot').includes('去重后合计'),'V7 summary footer has 去重后合计');
+const detailHead=txt('.hrs-detail-tbl thead');
+assert(['竞赛名称','上课时间','课时','出勤学生数','课节名称','导师','班级'].every(h=>detailHead.includes(h)),'V7 detail matches Excel 7-column layout');
+assert(doc.querySelectorAll('.hrs-comp-row').length===0,'V7 detail is flat, no per-competition group rows');
+assert(txt('.hrs-detail-tbl tfoot').includes('总共')&&txt('.hrs-detail-tbl tfoot').includes('去重后数值'),'V7 detail footer has 总共 / 去重后数值');
+/* 班课去重：同一堂课多个学生只计一次课时 */
+const sessN=W.eval('classSessions().length');
+const merged=W.eval('classSessions().filter(o=>o.students.size>1).length');
+const totalH=W.eval('classSessions().reduce((a,o)=>a+o.lessons,0)');
+const perStuH=W.eval('classSessions().reduce((a,o)=>a+o.lessons*o.students.size,0)');
+assert(sessN>0&&merged>0,'V7 class sessions de-duplicated (shared class has >1 attendee)');
+assert(totalH>0&&totalH<perStuH,'V7 class hours not multiplied by attendee count');
+/* 搜索 / 维度切换 / 竞赛筛选 / 双导出 */
+setVal('#hoursQ','___no_match___');
+assert(txt('#hrsDetailWrap').includes('当前筛选下暂无课消记录'),'V7 hours search filters flat detail');
+setVal('#hoursQ','');
+click('#hoursDim button[data-hdim="manager"]');
+assert(txt('.hrs-sum-tbl thead').includes('学管')&&txt('#hrsScopeTitle').includes('学管'),'V7 switch to manager dimension');
+click('#hoursDim button[data-hdim="mentor"]');
+let hcf=doc.querySelector('#hoursCompFilter');
+assert(hcf.querySelectorAll('option').length>1,'V7 competition filter lists competitions');
+const detailRowsAll=doc.querySelectorAll('.hrs-detail-tbl tbody tr').length;
+hcf.value=hcf.querySelectorAll('option')[1].value;
+hcf.dispatchEvent(new window.Event('change',{bubbles:true}));
+assert(doc.querySelectorAll('.hrs-detail-tbl tbody tr').length<detailRowsAll,'V7 filtering one competition narrows flat detail rows');
+click('#btnExportHours');
+assert(txt('#toast').includes('已导出')&&txt('#toast').includes('课时'),'V7 filtered export works');
+click('#btnExportHoursAll');
+assert(txt('#toast').includes('已导出'),'V7 export-all works');
+hcf=doc.querySelector('#hoursCompFilter');
+hcf.value='all';hcf.dispatchEvent(new window.Event('change',{bubbles:true}));
+console.log('✓ V7 hours statistics rebuilt to Excel reference layout');
+
+/* 15. V5.2 四项改造：课时统计独立板块 / 点击姓名提示 / 课消三按钮+批量 / 优惠码 */
+const css52=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
+/* ① 独立板块与导航 */
+assert(doc.querySelector('#nav .nav-item[data-page="hours"]')&&doc.querySelector('#nav .nav-item[data-page="coupons"]'),'V5.2 two new workspace nav items');
+click('#nav .nav-item[data-page="hours"]');
+assert(txt('#pageTitle')==='课时统计'&&doc.querySelector('.hours-intro'),'V5.2 hours page has its own intro + full panel');
+assert(!txt('#content').includes('学管服务数据'),'V5.2 hours page does not duplicate dashboard panels');
+click('#nav .nav-item[data-page="dashboard"]');
+assert(!doc.querySelector('.hours-card')&&doc.querySelector('.mgr-card'),'V5.2 dashboard keeps manager panel but drops hours card');
+/* ② 学生档案醒目提示 */
+click('#nav .nav-item[data-page="students"]');
+assert(txt('.stu-click-tip').includes('点击姓名查看档案')&&doc.querySelector('.stu-click-tip .stu-tip-ico'),'V5.2 prominent click-name hint on roster');
+assert(/\.stu-click-tip\{/.test(css52)&&/\.stu-tip-ico/.test(css52),'V5.2 hint has dedicated highlight style');
+/* ③ 课消：三个出勤按钮 + 一键更新班课 */
+click('#stuBody tr');
+click('[data-satab="consume"]');
+const cs52=txt('#saContent');
+assert(doc.querySelectorAll('#saContent [data-sa-confirm]').length>=3,'V5.2 three attendance buttons per pending lesson');
+assert(cs52.includes('出勤')&&cs52.includes('未出勤(扣课时)')&&cs52.includes('未出勤(不扣课时)'),'V5.2 three attendance labels');
+assert(doc.querySelector('[data-sa-bulk]')&&cs52.includes('一键更新班课出勤'),'V5.2 bulk class update button');
+const freeBtn=doc.querySelector('#saContent [data-sa-confirm$="|absentFree"]');
+assert(freeBtn,'V5.2 no-deduct attendance button exists');
+freeBtn.click();
+assert(txt('#saContent').includes('未出勤(不扣课时)')&&txt('#saContent').includes('0 课时'),'V5.2 no-deduct creates a zero-hour record');
+assert(!W.eval('classSessions().some(o=>o.lessons===0&&o.key.indexOf("MANUAL")===0)'),'V5.2 no-deduct record excluded from hours stats');
+click('[data-sa-bulk]');
+assert(txt('#modalTitle').includes('一键更新班课')&&doc.querySelectorAll('[data-bulk-mode]').length>0,'V5.2 bulk modal lists class groups with three modes');
+assert(doc.querySelector('[data-bulk-all]'),'V5.2 bulk-all button present');
+const beforeBulk=W.eval('pendingClassGroups().reduce((a,g)=>a+g.items.length,0)');
+assert(beforeBulk>0,'V5.2 pending class lessons aggregated across students');
+click('[data-bulk-all]');
+assert(W.eval('pendingClassGroups().reduce((a,g)=>a+g.items.length,0)')===0,'V5.2 bulk-all clears all pending lessons at once');
+click('#modalClose');
+/* ④ 优惠码管理 */
+click('#nav .nav-item[data-page="coupons"]');
+assert(txt('#pageTitle')==='优惠码管理'&&doc.querySelector('.cp-card'),'V5.2 coupon management page renders');
+assert(doc.querySelectorAll('.cp-kpi').length===4&&doc.querySelectorAll('.cp-tbl tbody tr').length>0,'V5.2 coupon KPIs + seeded code rows');
+assert(doc.querySelector('#btnCpImport')&&doc.querySelector('#btnCpAdd')&&doc.querySelector('#btnCpExport'),'V5.2 import / add / export entries');
+assert(doc.querySelector('.cp-summary .cp-chip'),'V5.2 per-competition coupon summary');
+click('#btnCpImport');
+assert(doc.querySelector('#cpImportText')&&doc.querySelector('#cpImportFile'),'V5.2 import modal has table textarea + CSV file input');
+const n0=doc.querySelectorAll('.cp-tbl tbody tr').length;
+doc.querySelector('#cpImportText').value='竞赛名称\t优惠码\t赛季\nNEC\tNEC-TEST-001\t2026 赛季\nBPA\tBPA-TEST-002\t2026 赛季\n物理碗\tPW-TEST-001\t2026 赛季';
+doc.querySelectorAll('#modalFoot button')[1].click();
+assert(doc.querySelectorAll('.cp-tbl tbody tr').length===n0+2,'V7 import accepts NEC/BPA/SIC only and skips other competitions');
+click('[data-cp-use]');
+assert(doc.querySelector('#cpFUsedBy')&&doc.querySelector('#cpShotFile')&&doc.querySelector('#cpFPayTime'),'V5.2 use form has user / receipt screenshot / transfer time');
+setVal('#cpFUsedBy','测试同学');
+doc.querySelector('#cpFPayTime').value='2026-11-24T15:30';
+doc.querySelectorAll('#modalFoot button')[1].click();
+assert(txt('#content').includes('测试同学'),'V5.2 use registration saved and shown in table');
+setVal('#cpSearch','测试同学');
+assert(doc.querySelectorAll('.cp-tbl tbody tr').length===1,'V5.2 coupon search filters rows');
+click('#btnCpExport');
+assert(txt('#toast').includes('已导出'),'V5.2 coupon CSV export works');
+setVal('#cpSearch','');
+console.log('✓ V5.2 hours page + click hint + attendance modes/bulk + coupon management');
+
+/* 16. V6：评级通知 + 降星审批流 + 内部管理分组（质检 / 学管绩效） */
+const css6=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
+/* ① 分组标题与工作区 / 配置同级 */
+const groups6=Array.from(doc.querySelectorAll('#nav .nav-group')).map(g=>g.textContent.trim());
+assert(groups6.includes('工作区')&&groups6.includes('内部管理')&&groups6.includes('配置'),'V6 内部管理 nav-group same level as workspace/config');
+assert(doc.querySelector('#nav .nav-item[data-page="internal"]')&&doc.querySelector('#nav .nav-item[data-page="qa"]')&&doc.querySelector('#nav .nav-item[data-page="performance"]'),'V6 three internal management nav items');
+assert(/\.im-card\{/.test(css6)&&/\.dm-row\{/.test(css6),'V6 dedicated styles exist');
+/* ② 评级通知 + 评级依据 */
+click('#nav .nav-item[data-page="rating"]');
+assert(doc.querySelector('#navRatingCount')&&+txt('#navRatingCount')>0,'V6 rating nav badge reminds manager of pending notices/demotions');
+assert(doc.querySelector('.rn-card')&&txt('.rn-card').includes('评级通知'),'V6 rating notice section on rating page');
+assert(txt('.rn-card').includes('评级依据')&&doc.querySelectorAll('.rn-tbl tbody tr').length>0,'V6 rating notice rows + basis column');
+assert(doc.querySelector('#noticeFilter [data-nf="unread"]'),'V6 unread notice filter');
+click('.rn-tbl [data-rn-detail]');
+assert(txt('#modalTitle').includes('评级依据')&&txt('#modalBody').includes('加权总分')&&txt('#modalBody').includes('出勤率')&&txt('#modalBody').includes('系统评级依据'),'V6 rating basis modal shows metrics + reason');
+click('#modalClose');
+const rnId6=doc.querySelector('[data-rn-read]')?.dataset.rnRead;
+assert(rnId6,'V6 unread notice has mark-read button');
+click('[data-rn-read]');
+assert(W.eval('findNotice('+JSON.stringify(rnId6)+').read')===true,'V6 mark notice read persisted');
+/* ③ 降星审批：触发不直接降星 + 四步流转 */
+assert(doc.querySelector('.dm-card')&&txt('.dm-card').includes('降星审批'),'V6 demotion approval section');
+assert(txt('.dm-flow').includes('学管学习管理计划')&&txt('.dm-flow').includes('主管确认执行动作')&&txt('.dm-flow').includes('主管决定是否降星'),'V6 four-step approval flow labels');
+const dm1=W.eval('findDm("DM-SEED-1")');
+assert(dm1&&dm1.status==='plan','V6 seeded demotion ticket at plan stage');
+const starBefore6=W.eval('perfStudentRows("all","").find(s=>s.id==='+JSON.stringify(dm1.studentId)+')?.star');
+assert(starBefore6===dm1.fromStar,'V6 demotion trigger does NOT downgrade star directly');
+/* 学管写计划 + 执行时效 */
+click('#starRole [data-role="manager"]');
+const planBtn6=doc.querySelector('[data-dm-plan="'+dm1.id+'"]');
+assert(planBtn6,'V6 manager can write learning management plan');
+planBtn6.click();
+assert(doc.querySelector('#dmPlanContent')&&doc.querySelector('#dmPlanDays'),'V6 plan form has content + execution deadline');
+doc.querySelector('#dmPlanContent').value='测试：本周补交作业并安排一次学情沟通';
+doc.querySelector('#dmPlanDays').value='14';
+doc.querySelectorAll('#modalFoot button')[1].click();
+assert(W.eval('findDm('+JSON.stringify(dm1.id)+').status')==='review','V6 plan submitted -> supervisor review');
+assert(W.eval('findDm('+JSON.stringify(dm1.id)+').plan.days')===14,'V6 execution deadline saved');
+/* 主管确认执行动作 OK */
+click('#starRole [data-role="supervisor"]');
+const reviewBtn6=doc.querySelector('[data-dm-review="'+dm1.id+'"]');
+assert(reviewBtn6,'V6 supervisor can confirm execution action');
+reviewBtn6.click();
+assert(doc.querySelector('input[name="dmOk"]')&&txt('#modalBody').includes('执行动作是否 OK'),'V6 supervisor action-confirm form');
+doc.querySelectorAll('#modalFoot button')[1].click();
+assert(W.eval('findDm('+JSON.stringify(dm1.id)+').status')==='decide','V6 action OK -> pending downgrade decision');
+/* 主管决定是否降星 */
+const decideBtn6=doc.querySelector('[data-dm-decide="'+dm1.id+'"]');
+assert(decideBtn6,'V6 supervisor can decide whether to downgrade');
+decideBtn6.click();
+assert(doc.querySelector('input[name="dmDec"]'),'V6 downgrade decision form');
+const rej6=doc.querySelector('input[name="dmDec"][value="rejected"]'), appr6=doc.querySelector('input[name="dmDec"][value="approved"]');
+if(rej6)rej6.checked=false; appr6.checked=true;
+doc.querySelectorAll('#modalFoot button')[1].click();
+assert(W.eval('findDm('+JSON.stringify(dm1.id)+').status')==='done','V6 decision closes ticket');
+assert(W.eval('findDm('+JSON.stringify(dm1.id)+').decision.result')==='approved','V6 approved result recorded');
+const starAfter6=W.eval('perfStudentRows("all","").find(s=>s.id==='+JSON.stringify(dm1.studentId)+')?.star');
+assert(starAfter6===dm1.toStar,'V6 star downgraded only after supervisor approval');
+/* ④ 内部管理：质检板块 */
+click('#nav .nav-item[data-page="internal"]');
+assert(txt('#pageTitle')==='内部管理'&&doc.querySelector('.qa-card')&&doc.querySelector('.pf-card'),'V6 internal overview has QA + performance sections');
+click('#nav .nav-item[data-page="qa"]');
+assert(txt('#pageTitle')==='质检'&&doc.querySelector('.qa-card')&&!doc.querySelector('.pf-card'),'V6 QA page shows only QA section');
+assert(txt('.qa-card').includes('超时次数')&&txt('.qa-card').includes('超时天数')&&txt('.qa-card').includes('完成超时'),'V6 QA summary + detail columns');
+assert(W.eval('qaRows().length')>0,'V6 overtime rows computed');
+const qaMgrSel6=doc.querySelector('#qaMgrFilter');
+assert(qaMgrSel6.querySelectorAll('option').length>1,'V6 QA manager filter');
+const mgr6=qaMgrSel6.querySelectorAll('option')[1].value;
+qaMgrSel6.value=mgr6;qaMgrSel6.dispatchEvent(new window.Event('change',{bubbles:true}));
+assert(doc.querySelector('#qaMgrFilter').value===mgr6,'V6 QA manager filter applied');
+setVal('#qaSearch','___no_match___');
+assert(txt('#qaDetailWrap').includes('暂无超时记录'),'V6 QA search filters detail');
+setVal('#qaSearch','');
+click('#btnExportQA');
+assert(txt('#toast').includes('已导出'),'V6 QA CSV export works');
+/* ⑤ 内部管理：学管绩效板块 */
+click('#nav .nav-item[data-page="performance"]');
+assert(txt('#pageTitle')==='学管绩效'&&doc.querySelector('.pf-card')&&!doc.querySelector('.qa-card'),'V6 performance page shows only performance section');
+const pfTxt6=txt('.pf-card');
+assert(pfTxt6.includes('本月课消明细')&&pfTxt6.includes('服务学生明细'),'V6 performance has consume + service sections');
+assert(pfTxt6.includes('本月在服务人数')&&pfTxt6.includes('本月新签人数')&&pfTxt6.includes('本月结项人数'),'V6 service student 4-column stats');
+assert(pfTxt6.includes('竞赛名称')&&pfTxt6.includes('出勤学生数')&&pfTxt6.includes('课节名称'),'V6 consume detail columns');
+assert(W.eval('perfProgramRows("all").length')>0,'V6 per-program stats computed');
+assert(doc.querySelector('.pf-card .im-tbl tfoot'),'V6 total row');
+click('#btnExportPerf');
+assert(txt('#toast').includes('已导出'),'V6 performance CSV export works');
+click('[data-pfprog][data-pfkind="all"]');
+assert(txt('#modalTitle').includes('名单'),'V6 clicking program opens student roster');
+click('#modalClose');
+const pfSel6=doc.querySelector('#perfMgrFilter');
+const pm6=pfSel6.querySelectorAll('option')[1].value;
+pfSel6.value=pm6;pfSel6.dispatchEvent(new window.Event('change',{bubbles:true}));
+assert(doc.querySelector('#perfMgrFilter').value===pm6,'V6 performance manager filter keeps selection');
+console.log('✓ V6 rating notices + demotion approval flow + internal management (QA + performance)');
+
+/* 17. V7 七项改造：优惠码范围 / 课时版式 / 星级管理 / 内部管理 / 表格居中 / 沟通记忆 / 结项报告 */
+const css7=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
+let lastDownload7='';
+const OrigBlob7=window.Blob;
+window.Blob=function(parts,opts){ lastDownload7=String((parts||[]).join('')); return new OrigBlob7(parts,opts); };
+/* ① 优惠码只属于 NEC / BPA / SIC */
+click('#nav .nav-item[data-page="coupons"]');
+assert(txt('#content').includes('NEC / BPA / SIC'),'V7 coupon page states NEC/BPA/SIC scope');
+assert(Array.from(doc.querySelectorAll('.cp-summary .cp-chip')).length===3,'V7 coupon summary has exactly three competition chips');
+click('#btnCpAdd');
+const cpSel7=doc.querySelector('#cpFProgram');
+assert(cpSel7&&cpSel7.tagName==='SELECT'&&Array.from(cpSel7.options).map(o=>o.value).join(',')==='NEC,BPA,SIC','V7 coupon editor uses fixed 3-competition select');
+click('#modalClose');
+/* ② 课时统计：顶部搜索 + 双导出 + 7 列平铺明细 */
+click('#nav .nav-item[data-page="hours"]');
+assert(doc.querySelector('.hrs-toolbar')&&doc.querySelector('#hoursQ')&&doc.querySelector('#btnExportHoursAll')&&doc.querySelector('#btnExportHours'),'V7 hours toolbar has search + dual exports');
+assert(/\.hrs-toolbar\{/.test(css7),'V7 hours toolbar style exists');
+/* ③ 星级管理：改名 + 只两模块 + 降星条件明细 */
+click('#nav .nav-item[data-page="rating"]');
+assert(txt('#pageTitle')==='星级管理'&&txt('#content').includes('星级管理'),'V7 rating page title renamed');
+assert(doc.querySelector('.rn-card')&&doc.querySelector('.dm-card')&&!doc.querySelector('#ratingStudent')&&!doc.querySelector('#autoMetrics'),'V7 only notice + demotion modules');
+assert(txt('.dm-card').includes('触及的降星条件'),'V7 demotion lists explicit hit conditions');
+assert(/累计缺勤|作业未按时提交|连续缺课|出勤率偏低/.test(txt('.dm-card')),'V7 demotion hits quantify absences / homework misses');
+assert(/\.dm-hits\{/.test(css7),'V7 demotion hits style exists');
+/* ④ 内部管理板块保留（质检 + 学管绩效） */
+assert(doc.querySelector('#nav .nav-item[data-page="internal"]')&&doc.querySelector('#nav .nav-item[data-page="qa"]')&&doc.querySelector('#nav .nav-item[data-page="performance"]'),'V7 internal / QA / performance nav all kept');
+click('#nav .nav-item[data-page="internal"]');
+assert(doc.querySelector('.qa-card')&&doc.querySelector('.pf-card'),'V7 internal overview keeps QA + performance sections');
+/* ⑤ 赛事任务 / 学习动态管理任务表格居中 */
+assert(/\.ev2-lower \.tbl th,\.ev2-lower \.tbl td\{text-align:center\}/.test(css7),'V7 race task completion table centered');
+assert(/\.recent-card \.rp-tbl th,\.recent-card \.rp-tbl td\{text-align:center\}/.test(css7)&&/\.recent-card \.rp-tbl \.rp-main\{text-align:center\}/.test(css7),'V7 recent task groups (赛事任务 / 学习动态管理任务) centered');
+/* ⑥ 沟通类型填写记忆 */
+click('#nav .nav-item[data-page="students"]');
+click('#stuBody tr');
+click('[data-satab="comm"]');
+click('[data-sa-new="comm"]');
+const ctInput7=doc.querySelector('[data-saf="t"]');
+const mem07=doc.querySelector('#saCommTypes option')?.value;
+assert(ctInput7&&mem07&&ctInput7.value===mem07,'V7 new comm form pre-fills remembered type');
+assert(doc.querySelector('#saCommTypes')&&doc.querySelector('.sa-comm-memory'),'V7 comm type datalist + memory hint');
+setVal('[data-saf="t"]','阶段学情反馈');
+setVal('[data-saf="c"]','测试沟通内容');
+const saveBtn7=Array.from(doc.querySelectorAll('#modalFoot button')).find(b=>b.textContent.includes('保存'));
+assert(saveBtn7,'V7 comm save button present');
+saveBtn7.click();
+click('[data-sa-new="comm"]');
+assert(doc.querySelector('[data-saf="t"]').value==='阶段学情反馈','V7 next new comm reuses remembered type');
+assert(doc.querySelector('#saCommTypes option').value==='阶段学情反馈','V7 memory list reordered with latest type first');
+click('#modalClose');
+/* ⑦ 一键下载结项报告（含附件） */
+click('#stuBody tr');
+const foot7=Array.from(doc.querySelectorAll('#modalFoot button')).map(b=>b.textContent);
+assert(foot7.some(t=>t.includes('结项报告')&&t.includes('附件')),'V7 archive has one-click final report button (with attachments)');
+doc.querySelectorAll('#modalFoot button')[0].click();
+assert(txt('#toast').includes('结项报告已下载'),'V7 final report download triggers');
+assert(lastDownload7.includes('学生结项报告')&&lastDownload7.includes('附件清单')&&lastDownload7.includes('沟通记录')&&lastDownload7.includes('成绩记录')&&lastDownload7.includes('课消明细'),'V7 final report covers archive sections + attachment list');
+click('#modalClose');
+console.log('✓ V7 coupons / hours layout / star mgmt / internal / centering / comm memory / final report');
+
+console.log('\n===== ERRORS ('+errors.length+') =====');
+errors.forEach(e=>console.log('✗',e));
+if(!errors.length) console.log('ALL CHECKS PASSED');
+process.exit(errors.length?1:0);
