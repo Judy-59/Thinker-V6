@@ -241,7 +241,19 @@ function metricsOf(s){
            parent:parentOf(s), consecAbsent:s.consecAbsent??0 };
 }
 function evalOf(s){ return evaluate(metricsOf(s), s.tags||[], s.channel||''); }
-function courseProgress(s){ const c=s.course||{total:0,done:0}; return {total:c.total||0,done:c.done||0,pct:c.total?Math.round(c.done/c.total*100):0}; }
+/* V14.2 数据一致性：课程进度以「真实课消记录」为唯一数据源，取代写死的 s.course.done。
+   已上次数 = 课表中状态「已完成」的课次 + 手动登记（无 scheduleId）且计入课消的记录；
+   手动核销课表里已排的课次通过 scheduleId 关联，不重复计数。total 仍取合同总课时。 */
+function actualLessonCount(s){
+  const schedDone=(s.schedule||[]).filter(c=>c.status==='已完成').length;
+  const manual=(s.consume||[]).filter(r=>!r.scheduleId && r.attendance!=='未出勤(不扣课时)').length;
+  return schedDone+manual;
+}
+function courseProgress(s){
+  const total=s.course?.total||0;
+  const done=Math.min(actualLessonCount(s), total||Infinity);
+  return {total,done,pct:total?Math.round(done/total*100):0};
+}
 function accuracyOf(s){ return s.accuracy??null; }
 
 /* ---------- 分类自动识别（来源：教务系统项目字段表） ---------- */
@@ -3334,7 +3346,7 @@ function saDefaultSchedule(s){
   return Array.from({length:4},(_,i)=>{
     const dt=isoOffset(i*7-14), d=new Date(dt+'T00:00:00');
     return {id:'SC-'+s.id+'-'+i,date:dt,time:times[i],week:week[d.getDay()],
-      name:s.className+' · 第 '+(s.course.done-3+i>=0?s.course.done-3+i:1)+' 次课',
+      name:s.className+' · 第 '+(i+1)+' 次课',
       teacher:s.mentor||s.manager,status:i<2?'已完成':'待上课'};
   });
 }
@@ -3636,8 +3648,8 @@ function saConsume(s){
   return `<div class="sa-block">
     <div class="sa-block-head"><span class="sa-block-title">课消明细</span><span class="sa-tag soft">课时核销</span>
       <span class="cs-head-actions"><button class="sa-add" data-sa-bulk="1">${ICON.check(14)} 班课点名 · 更新课消</button>${saAddBtn('consume','手动登记课消')}</span></div>
-    <div class="sa-mini-metrics sa-metrics-3"><div><span>已消课时</span><b>${used}</b></div><div><span>剩余课时</span><b>${left}</b></div><div><span>总课时</span><b>${cp.total}</b></div></div>
-    <div class="cs-section-title">待确认消课 <span>按课表自动匹配导师与课时 · 选择出勤情况即完成核销（正常出勤 / 迟到 / 未出勤）</span></div>
+    <div class="sa-mini-metrics sa-metrics-3"><div><span>已上课次</span><b>${used}</b></div><div><span>剩余课次</span><b>${left}</b></div><div><span>总课次</span><b>${cp.total}</b></div></div>
+    <div class="cs-section-title">待确认消课 <span>按课表自动匹配导师与课时 · 已上课次中选择出勤情况完成核销（正常出勤 / 迟到 / 未出勤）；已上课次与课程进度同源</span></div>
     ${pendingHTML}
     <div class="cs-section-title">已核销记录 <span>可手动二次修改 / 删除</span></div>
     ${rows?`<div class="sa-table-wrap"><table class="sa-table"><thead><tr><th>核销日期</th><th>课节</th><th>导师</th><th>课时</th><th>出勤情况</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div>`:saEmpty('还没有课消记录','点击上方出勤按钮或「手动登记课消」')}

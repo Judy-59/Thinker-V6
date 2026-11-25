@@ -880,6 +880,38 @@ const pfTotal13=doc.querySelector('.pf-card .im-tbl tfoot .im-total-row, .pf-car
 assert(pfTotal13&&txt('.pf-card').includes('学管 - 本月课消明细'),'V13 performance consume detail has 合计 row');
 console.log('✓ V13 input beautify + self-consistent headcount + hours/performance totals');
 
+/* 20. V14.2：数据一致性 —— 课程进度以课消/课表记录为唯一数据源 */
+{
+  const cpOf=W.eval('courseProgress');            // 取到闭包内的函数引用
+  const st=JSON.parse(W.localStorage.getItem('lms_workbench_v3')||'{}');
+  // 所有学生：进度.已上 = 课表已完成课次 + 手动计入课消的记录（去重后封顶总课时）
+  const okProgress=st.students.every(s=>{
+    const cp=cpOf(s);
+    const sched=(s.schedule||[]).filter(c=>c.status==='已完成').length;
+    const manual=(s.consume||[]).filter(r=>!r.scheduleId&&r.attendance!=='未出勤(不扣课时)').length;
+    return cp.done===Math.min(sched+manual,cp.total||Infinity);
+  });
+  assert(okProgress,'V14.2 course progress derives from actual schedule/consume records for all 20 students');
+  // 邓文希：课表2次完成 => 进度 2/26（以课消记录为准，不再写死13）
+  const dw=st.students.find(s=>s.name==='邓文希');
+  assert(dw&&cpOf(dw).done===2&&cpOf(dw).total===26,'V14.2 邓文希 progress = 2/26 from 2 completed lessons');
+  // 课消面板「已上课次」与课程进度同源
+  W.eval('openStudent('+JSON.stringify(dw.id)+')');
+  const conTab=[...doc.querySelectorAll('[data-satab]')].find(b=>b.dataset.satab==='consume');
+  if(conTab)conTab.click();
+  const metrics=txt('.sa-mini-metrics').replace(/\s+/g,' ');
+  assert(metrics.includes('已上课次'),'V14.2 consume panel uses 已上课次 label');
+  assert(/已上课次\s*2/.test(metrics),'V14.2 consume panel 已上课次 = 2 matches course progress');
+  const dwFresh=JSON.parse(W.localStorage.getItem('lms_workbench_v3')||'{}').students.find(s=>s.id===dw.id);
+  const doneIds=new Set((dwFresh.consume||[]).map(r=>r.scheduleId).filter(Boolean));
+  const expectPending=(dwFresh.schedule||[]).filter(c=>c.status==='已完成'&&!doneIds.has(c.id)).length;
+  assert(doc.querySelectorAll('.cs-pending-row').length===expectPending,'V14.2 pending check-in count = completed lessons minus verified');
+  // 课表课次命名为连续序号，无负数
+  const anySchedule=st.students[0].schedule||[];
+  assert(anySchedule.every(c=>!/第\s*-/.test(c.name)),'V14.2 no negative lesson numbers in schedule names');
+  console.log('✓ V14.2 data consistency: course progress from real consume records');
+}
+
 console.log('\n===== ERRORS ('+errors.length+') =====');
 errors.forEach(e=>console.log('✗',e));
 if(!errors.length) console.log('ALL CHECKS PASSED');
