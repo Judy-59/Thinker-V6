@@ -22,9 +22,9 @@ try { window.eval(taxJs); window.eval(js); } catch(e) { console.error('FATAL:', 
 const doc = window.document;
 const W = window;
 const click = sel => {
-  /* V11：赛事与任务默认在「赛事解读」，模块 tab 属于「任务发布」视图，先自动切换 */
+  /* V15：模块 tab 已收纳进「备忘录」底部的折叠配置区，自动切换过去 */
   if(/^\[data-module=/.test(sel) && !doc.querySelector(sel)){
-    const ev=doc.querySelector('#eventViewTabs [data-eview="publish"]');
+    const ev=doc.querySelector('#eventViewTabs [data-eview="memo"]');
     if(ev) ev.click();
   }
   const el = doc.querySelector(sel); if(!el) throw new Error('missing '+sel); el.click();
@@ -110,13 +110,13 @@ console.log('✓ rule config editable + auto recompute');
 /* 6. 赛事页重构 + 分类表自动识别 */
 click('#nav .nav-item[data-page="events"]');
 /* V11：默认「赛事解读」视图 */
-assert(doc.querySelector('#eventViewTabs [data-eview="decode"]')&&doc.querySelector('#eventViewTabs [data-eview="publish"]'),'V11 two top views exist');
+assert(doc.querySelector('#eventViewTabs [data-eview="decode"]')&&doc.querySelector('#eventViewTabs [data-eview="publish"]')&&doc.querySelector('#eventViewTabs [data-eview="memo"]'),'V15 three top views exist');
 assert(txt('#content').includes('沟通话术')&&txt('#content').includes('官网网址')&&txt('#content').includes('赛事规则'),'V11 decode view shows website/rules/scripts');
 assert(txt('#content').includes('节点时间线'),'timeline still present');
 assert(!txt('#content').includes('全部任务与关键节点'),'old node-reminder panel removed');
 /* V11：任务发布视图 */
 click('#eventViewTabs [data-eview="publish"]');
-assert(txt('#content').includes('各赛事任务完成统计')&&txt('#content').includes('参与人数'),'management stats exists');
+assert(!doc.querySelector('#moduleTabs')&&!txt('#content').includes('近期任务'),'V15 publish view keeps publishing only');
 assert(txt('#content').includes('赛事任务')&&txt('#content').includes('基础服务')&&txt('#content').includes('动态管理任务')&&txt('#content').includes('续费跟进'),'V11 four publish task types');
 assert(doc.querySelector('#pubDue')&&doc.querySelector('#btnPublish'),'V11 publish form has DDL + publish button');
 click('#eventViewTabs [data-eview="decode"]');
@@ -215,6 +215,7 @@ console.log('✓ follow-up tasks replace key-node reminders');
 
 /* 10. 四模块实时配置 + 近期任务 + 未完成名单导出 */
 click('#nav .nav-item[data-page="events"]');
+click('#eventViewTabs [data-eview="memo"]');
 assert(doc.querySelectorAll('#moduleTabs button').length===4,'V8 four module tabs (incl. 基础服务)');
 click('[data-module="dynamic"]');
 const dynTxt=txt('#content');
@@ -233,6 +234,7 @@ setVal('#pmTitle','测试促签任务');
 const pb=doc.querySelectorAll('#modalFoot button'); pb[pb.length-1].click();
 assert(txt('#content').includes('测试促签任务'),'promo task added live');
 click('[data-module="race"]');
+click('#eventViewTabs [data-eview="decode"]');
 assert(doc.querySelector('#taskRanges button[data-taskrange="30"]'),'recent task range 30 days');
 click('#taskRanges button[data-taskrange="30"]');
 assert(doc.querySelector('#taskRanges button[data-taskrange="30"]').classList.contains('active'),'recent range switches');
@@ -309,8 +311,8 @@ click('#nav .nav-item[data-page="events"]');
 click('#taskRanges button[data-taskrange="9999"]');
 const evV4=txt('#content');
 assert(evV4.includes('总人数')&&evV4.includes('已完成人数')&&evV4.includes('未完成人数')&&evV4.includes('未完成名单')&&evV4.includes('任务 / 项目'),'V5.1 recent tasks use 5-column task stats');
-assert(doc.querySelectorAll('.rp-tbl').length===4,'V8 four module groups each have task table (incl. 基础服务)');
-assert(txt('.recent-card').includes('基础服务'),'V8 recent tasks have dedicated 基础服务 group');
+assert(doc.querySelectorAll('.rp-tbl').length===3,'V15 decode recent tasks have three groups (基础服务 hidden)');
+assert(!txt('.recent-card').includes('基础服务'),'V15 decode view no longer shows 基础服务');
 assert(doc.querySelectorAll('.rp-tbl .rp-num').length>0,'V5.1 total/done/undone counts rendered');
 assert(doc.querySelector('.rp-tbl [data-viewagg]'),'V5.1 follow-up aggregate rows have name-list button');
 assert(!doc.querySelector('.rp-tbl .rp-pending'),'V5.1 recent tasks no longer spread pending student names');
@@ -375,11 +377,13 @@ click('[data-sa-new="file"]');
 assert(doc.querySelector('#saUploadFile')&&doc.querySelector('#saUploadFile').type==='file','V5 attachment form has real file upload input');
 doc.querySelectorAll('#modalFoot button')[0].click();
 click('#modalClose');
-/* ⑧ 节点时间线：日期紧跟节点名、任务内联 */
+/* ⑧ 节点时间线：日期紧跟节点名、任务内联（V15 已移入备忘录的任务配置区） */
 click('#nav .nav-item[data-page="events"]');
+click('#eventViewTabs [data-eview="memo"]');
 assert(doc.querySelector('.ev2-node-line .ev2-node-date')&&doc.querySelector('.ev2-node-tasks'),'V5 timeline date + linked tasks inline per node');
 assert(/\.ev2-node-date\{margin-left:0/.test(css5),'V5 timeline date no longer pushed to far edge');
 /* ⑨ 导出下拉选择任务 */
+click('#eventViewTabs [data-eview="decode"]');
 const sel5=doc.querySelector('#exportTaskSelect');
 assert(sel5&&sel5.querySelectorAll('option').length>1,'V5 export dropdown lists individual tasks');
 sel5.value=sel5.querySelectorAll('option')[1].value;
@@ -394,10 +398,10 @@ assert(/\.mgr-card \.tbl th,\.mgr-card \.tbl td\{text-align:center\}/.test(css51
 click('#nav .nav-item[data-page="events"]');
 click('#taskRanges button[data-taskrange="9999"]');
 const r51=txt('.recent-card');
-assert(r51.includes('近30天需反馈学生人数')&&r51.includes('已反馈人数')&&r51.includes('待反馈人数')&&r51.includes('查看待反馈名单'),'V5.1 feedback row uses 30-day feedback wording');
-assert(r51.includes('总人数')&&r51.includes('查看未完成名单'),'V5.1 other task rows use total/done/undone wording');
-assert(doc.querySelector('.rp-tbl [data-viewagg="课后反馈"]'),'V5.1 feedback aggregate row exists');
-click('.rp-tbl [data-viewagg="课后反馈"]');
+assert(r51.includes('总人数')&&r51.includes('查看未完成名单'),'V5.1 task rows use total/done/undone wording');
+assert(!r51.includes('基础服务'),'V15 decode recent tasks exclude 基础服务 aggregates');
+assert(W.eval('followAggregates(allModuleTasks()).some(function(a){return a.kind==="报名跟进"})'),'V15 race aggregate data exists');
+W.eval('openAggregateNames("报名跟进")');
 assert(txt('#modalTitle').includes('待完成名单')&&doc.querySelectorAll('#modalBody .list-row').length>0,'V5.1 aggregate name list opens with students');
 assert(doc.querySelector('#modalBody [data-aggdone]'),'V5.1 aggregate list can mark students done');
 click('#modalClose');
@@ -532,7 +536,7 @@ assert(doc.querySelector('.rn-card')&&txt('.rn-card').includes('评级通知'),'
 assert(txt('.rn-card').includes('评级依据')&&doc.querySelectorAll('.rn-tbl tbody tr').length>0,'V6 rating notice rows + basis column');
 assert(doc.querySelector('#noticeFilter [data-nf="unread"]'),'V6 unread notice filter');
 click('.rn-tbl [data-rn-detail]');
-assert(txt('#modalTitle').includes('评级依据')&&txt('#modalBody').includes('加权总分')&&txt('#modalBody').includes('出勤率')&&txt('#modalBody').includes('系统评级依据'),'V6 rating basis modal shows metrics + reason');
+assert(txt('#modalTitle').includes('评级依据')&&txt('#modalBody').includes('总分')&&txt('#modalBody').includes('出勤率')&&txt('#modalBody').includes('系统评级依据'),'V15 rating basis modal shows 总分 + metrics + reason');
 click('#modalClose');
 const rnId6=doc.querySelector('[data-rn-read]')?.dataset.rnRead;
 assert(rnId6,'V6 unread notice has mark-read button');
@@ -715,9 +719,10 @@ assert(basicCards9.includes('课前提醒')&&basicCards9.includes('课后反馈'
   assert(doc.querySelectorAll('#feType option').length===pair[1],'V9 '+pair[0]+' editor offers '+pair[1]+' types');
   click('#modalClose');
 });
-/* ④ 近期任务四分组 + 聚合行分散到三模块 */
-assert(doc.querySelectorAll('.rp-tbl').length===4,'V9 recent tasks still have four module groups');
-assert(doc.querySelectorAll('.rp-tbl [data-viewagg]').length>=5,'V12 aggregate rows in dynamic / basic (race now shows configured nodes + published tasks)');
+/* ④ 近期任务三分组（V15 赛事解读隐藏基础服务）+ 聚合行留在动态管理 */
+click('#eventViewTabs [data-eview="decode"]');
+assert(doc.querySelectorAll('.rp-tbl').length===3,'V15 decode recent tasks have three module groups');
+assert(doc.querySelectorAll('.rp-tbl [data-viewagg]').length>=3,'V15 aggregate rows remain in dynamic management');
 /* ⑤ 学生档案：问卷 → 任务清单 */
 click('#nav .nav-item[data-page="students"]');
 click('#stuBody tr');
@@ -815,9 +820,9 @@ console.log('✓ V11 decode view + task publishing with four types / DDL / four 
 /* 20. V12：卡片间距 / 近期任务按竞赛聚焦 / 节点增减 / 输入美化 / 档案换行 */
 const css12=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
 /* ① 降星审批卡片间距均匀：左右两列均用 flex gap，去掉各自 margin 堆叠 */
-assert(/\.dm-main\{display:flex;flex-direction:column;gap:/.test(css12),'V12 demotion card main uses flex gap');
+assert(/\.dm-main\{display:flex;flex-direction:column;[^}]*gap:/.test(css12),'V12 demotion card main uses flex gap');
 assert(/\.dm-meta\{[^}]*margin-top:0/.test(css12)&&/\.dm-flow\{[^}]*margin-top:0/.test(css12),'V12 demotion card margins reset');
-assert(/\.dm-side\{[^}]*justify-content:space-between/.test(css12),'V12 demotion side evenly distributed');
+assert(/\.dm-side\{[^}]*justify-content:center/.test(css12),'V15 demotion side vertically centered');
 /* ② 近期任务：赛事分组 = 当前竞赛的配置节点 + 发布任务，不含标准「作品提交」 */
 click('#nav .nav-item[data-page="events"]');
 assert(W.eval('typeof raceFocusTasks==="function"'),'V12 raceFocusTasks helper exists');
@@ -911,6 +916,42 @@ console.log('✓ V13 input beautify + self-consistent headcount + hours/performa
   assert(anySchedule.every(c=>!/第\s*-/.test(c.name)),'V14.2 no negative lesson numbers in schedule names');
   console.log('✓ V14.2 data consistency: course progress from real consume records');
 }
+
+/* 21. V15：降星卡片居中 / 档案说明移除 / 总分文案 / 备忘录清单+日历 / 搜索图标不重叠 */
+const css15=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
+assert(/\.search input:not\(\[type=checkbox\]\)[^{]*\{[^}]*padding-left:35px/.test(css15),'V15 search input keeps left padding for icon');
+assert(/\.dm-row\{[^}]*align-items:center/.test(css15)&&/\.dm-side\{[^}]*justify-content:center/.test(css15),'V15 demotion cards vertically centered');
+/* 学生档案说明文字已移除 */
+click('#nav .nav-item[data-page="students"]');
+assert(!txt('#content').includes('每位学生的星级')&&!txt('#content').includes('同班级 → 同竞赛'),'V15 archive intro sentence removed');
+/* 评级通知文案简化 */
+click('#nav .nav-item[data-page="rating"]');
+assert(txt('.rn-card').includes('总分')&&!txt('.rn-card').includes('加权总分'),'V15 rating notice uses 总分');
+click('.rn-tbl [data-rn-detail]');
+assert(txt('#modalBody').includes('总分')&&!txt('#modalBody').includes('加权总分'),'V15 rating basis modal uses 总分');
+click('#modalClose');
+/* 备忘录：清单 + 日历 + 配置收纳 */
+click('#nav .nav-item[data-page="events"]');
+assert(doc.querySelectorAll('#eventViewTabs button').length===3&&txt('#eventViewTabs').includes('备忘录'),'V15 third memo tab exists');
+click('#eventViewTabs [data-eview="memo"]');
+const memoText=txt('.memo-list-card');
+assert(doc.querySelectorAll('.memo-item').length>0&&memoText.includes('DDL')&&memoText.includes('上课'),'V15 memo lists lessons with class time + tasks with DDL');
+assert(doc.querySelectorAll('.memo-item.lesson').length>0&&doc.querySelectorAll('.memo-item.task').length>0,'V15 memo has both lesson and task items');
+assert(doc.querySelectorAll('.memo-cal-cell').length>28&&doc.querySelector('.memo-cal-grid')&&doc.querySelector('.memo-cal-nav'),'V15 memo calendar rendered');
+assert(doc.querySelector('.memo-config summary')&&doc.querySelector('#moduleTabs'),'V15 task config moved into memo');
+/* 备忘录交互：月份切换 / 点选某天 / 紧迫度筛选 */
+const ym15=txt('.memo-cal-head b');
+doc.querySelector('[data-memomonth="1"]').click();
+assert(txt('.memo-cal-head b')!==ym15,'V15 calendar month navigation works');
+doc.querySelector('[data-memomonth="0"]').click();
+const dayCell15=doc.querySelector('.memo-cal-cell[data-memoday]');
+dayCell15.click();
+assert(txt('.memo-list-card').includes('已筛选'),'V15 calendar day selection filters memo');
+doc.querySelector('.memo-day-chip button').click();
+click('#memoFilters [data-memofilter="week"]');
+assert(doc.querySelector('#memoFilters [data-memofilter="week"]').classList.contains('active'),'V15 memo urgency filter works');
+click('#memoFilters [data-memofilter="all"]');
+console.log('✓ V15 centered demotion cards + archive text cleanup + 总分 wording + memo list/calendar');
 
 console.log('\n===== ERRORS ('+errors.length+') =====');
 errors.forEach(e=>console.log('✗',e));
