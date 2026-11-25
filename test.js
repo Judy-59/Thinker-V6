@@ -103,7 +103,7 @@ console.log('✓ rule config editable + auto recompute');
 /* 6. 赛事页重构 + 分类表自动识别 */
 click('#nav .nav-item[data-page="events"]');
 assert(txt('#content').includes('各赛事任务完成统计')&&txt('#content').includes('参与人数'),'management stats exists');
-assert(txt('#content').includes('赛事任务')&&txt('#content').includes('学习动态管理任务')&&txt('#content').includes('促签任务'),'three task modules exist');
+assert(txt('#content').includes('赛事任务')&&txt('#content').includes('学习动态管理任务')&&txt('#content').includes('促签任务')&&txt('#content').includes('基础服务'),'V8 four task modules exist (incl. 基础服务)');
 assert(txt('#content').includes('节点时间线'),'timeline still present');
 assert(!txt('#content').includes('全部任务与关键节点'),'old node-reminder panel removed');
 assert(txt('#content').includes('近期任务')&&txt('#content').includes('近1天')&&txt('#content').includes('近30天'),'recent task time windows exist');
@@ -178,7 +178,10 @@ const remText=txt('#dashRemindWrap');
 assert(remText.includes('报名跟进')||remText.includes('课前提醒')||remText.includes('课后反馈'),'standard follow-up types shown in dashboard');
 assert(txt('#dashRemindWrap').includes('王梓涵'),'follow-up tasks still cover students');
 click('#nav .nav-item[data-page="events"]');
-assert(doc.querySelector('#btnAddFollow'),'add follow-up entry present');
+/* V8：跟进任务已迁入「基础服务」tab，赛事模块只保留入口提示 */
+click('[data-module="basic"]');
+assert(txt('#content').includes('基础服务')&&txt('#content').includes('不属于赛事任务'),'V8 basic service tab shows follow-ups moved out of race');
+assert(doc.querySelector('#btnAddFollow'),'add follow-up entry present in 基础服务 tab');
 assert(!txt('#content').includes('关键节点</div>'),'old key-node column removed');
 const doneBtn=doc.querySelector('[data-fudone]');
 assert(doneBtn,'follow-up complete button present');
@@ -194,9 +197,9 @@ const afb=doc.querySelectorAll('#modalFoot button'); afb[afb.length-1].click();
 assert(txt('#toast').includes('已添加'),'new follow-up added');
 console.log('✓ follow-up tasks replace key-node reminders');
 
-/* 10. 三模块实时配置 + 近期任务 + 未完成名单导出 */
+/* 10. 四模块实时配置 + 近期任务 + 未完成名单导出 */
 click('#nav .nav-item[data-page="events"]');
-assert(doc.querySelectorAll('#moduleTabs button').length===3,'three module tabs');
+assert(doc.querySelectorAll('#moduleTabs button').length===4,'V8 four module tabs (incl. 基础服务)');
 click('[data-module="dynamic"]');
 const dynTxt=txt('#content');
 assert(dynTxt.includes('★★★ 三星')&&dynTxt.includes('★★ 二星')&&dynTxt.includes('★ 一星'),'three star tiers configured');
@@ -290,7 +293,8 @@ click('#nav .nav-item[data-page="events"]');
 click('#taskRanges button[data-taskrange="9999"]');
 const evV4=txt('#content');
 assert(evV4.includes('总人数')&&evV4.includes('已完成人数')&&evV4.includes('未完成人数')&&evV4.includes('未完成名单')&&evV4.includes('任务 / 项目'),'V5.1 recent tasks use 5-column task stats');
-assert(doc.querySelectorAll('.rp-tbl').length===3,'V5.1 three module groups each have task table');
+assert(doc.querySelectorAll('.rp-tbl').length===4,'V8 four module groups each have task table (incl. 基础服务)');
+assert(txt('.recent-card').includes('基础服务'),'V8 recent tasks have dedicated 基础服务 group');
 assert(doc.querySelectorAll('.rp-tbl .rp-num').length>0,'V5.1 total/done/undone counts rendered');
 assert(doc.querySelector('.rp-tbl [data-viewagg]'),'V5.1 follow-up aggregate rows have name-list button');
 assert(!doc.querySelector('.rp-tbl .rp-pending'),'V5.1 recent tasks no longer spread pending student names');
@@ -436,25 +440,42 @@ assert(!doc.querySelector('.hours-card')&&doc.querySelector('.mgr-card'),'V5.2 d
 click('#nav .nav-item[data-page="students"]');
 assert(txt('.stu-click-tip').includes('点击姓名查看档案')&&doc.querySelector('.stu-click-tip .stu-tip-ico'),'V5.2 prominent click-name hint on roster');
 assert(/\.stu-click-tip\{/.test(css52)&&/\.stu-tip-ico/.test(css52),'V5.2 hint has dedicated highlight style');
-/* ③ 课消：三个出勤按钮 + 一键更新班课 */
+/* ③ 课消：V8 四种出勤状态 + 班课点名 */
 click('#stuBody tr');
 click('[data-satab="consume"]');
 const cs52=txt('#saContent');
-assert(doc.querySelectorAll('#saContent [data-sa-confirm]').length>=3,'V5.2 three attendance buttons per pending lesson');
-assert(cs52.includes('出勤')&&cs52.includes('未出勤(扣课时)')&&cs52.includes('未出勤(不扣课时)'),'V5.2 three attendance labels');
-assert(doc.querySelector('[data-sa-bulk]')&&cs52.includes('一键更新班课出勤'),'V5.2 bulk class update button');
+assert(doc.querySelectorAll('#saContent [data-sa-confirm]').length>=4,'V8 four attendance buttons per pending lesson');
+assert(['正常出勤','迟到','未出勤(扣课时)','未出勤(不扣课时)'].every(l=>cs52.includes(l)),'V8 four attendance labels incl. 迟到 / 正常出勤');
+assert(doc.querySelector('#saContent [data-sa-confirm$="|late"]'),'V8 迟到 attendance button exists');
+assert(doc.querySelector('[data-sa-bulk]')&&cs52.includes('班课点名'),'V8 roll-call class update button');
 const freeBtn=doc.querySelector('#saContent [data-sa-confirm$="|absentFree"]');
 assert(freeBtn,'V5.2 no-deduct attendance button exists');
 freeBtn.click();
 assert(txt('#saContent').includes('未出勤(不扣课时)')&&txt('#saContent').includes('0 课时'),'V5.2 no-deduct creates a zero-hour record');
 assert(!W.eval('classSessions().some(o=>o.lessons===0&&o.key.indexOf("MANUAL")===0)'),'V5.2 no-deduct record excluded from hours stats');
 click('[data-sa-bulk]');
-assert(txt('#modalTitle').includes('一键更新班课')&&doc.querySelectorAll('[data-bulk-mode]').length>0,'V5.2 bulk modal lists class groups with three modes');
-assert(doc.querySelector('[data-bulk-all]'),'V5.2 bulk-all button present');
+assert(txt('#modalTitle').includes('班课点名'),'V8 modal is roll-call based');
+const rollHeads=doc.querySelectorAll('[data-roll-toggle]');
+assert(rollHeads.length>0,'V8 modal lists class groups to expand');
+assert(doc.querySelector('[data-bulk-all]'),'V8 quick all-present button present');
 const beforeBulk=W.eval('pendingClassGroups().reduce((a,g)=>a+g.items.length,0)');
-assert(beforeBulk>0,'V5.2 pending class lessons aggregated across students');
+assert(beforeBulk>0,'V8 pending class lessons aggregated across students');
+/* 点第一个班级 → 出现该班每个学生姓名 + 4 种状态 */
+rollHeads[0].click();
+const rollBody=txt('#modalBody');
+assert(doc.querySelectorAll('[data-roll-pick]').length>0,'V8 expanding a class shows per-student status options');
+assert(rollBody.includes('保存本班点名')&&rollBody.includes('逐个学生点名'),'V8 roll-call tip + save button shown');
+assert(/正常出勤/.test(rollBody)&&/迟到/.test(rollBody)&&/未出勤\(扣课时\)/.test(rollBody)&&/未出勤\(不扣课时\)/.test(rollBody),'V8 four statuses available per student');
+const firstPick=doc.querySelector('[data-roll-pick]');
+const pickSid=firstPick.dataset.rollStu;
+const lateBtn=doc.querySelector('[data-roll-pick][data-roll-stu="'+pickSid+'"][data-roll-mode="late"]');
+assert(lateBtn,'V8 each student can be marked 迟到 individually');
+lateBtn.click();
+assert(lateBtn.classList.contains('sel'),'V8 selecting 迟到 highlights that option');
+click('[data-roll-save]');
+assert(doc.querySelectorAll('#modalBody [data-roll-toggle]').length<rollHeads.length,'V8 saving roll-call removes that class from pending list');
 click('[data-bulk-all]');
-assert(W.eval('pendingClassGroups().reduce((a,g)=>a+g.items.length,0)')===0,'V5.2 bulk-all clears all pending lessons at once');
+assert(W.eval('pendingClassGroups().reduce((a,g)=>a+g.items.length,0)')===0,'V8 all-present quick update clears remaining pending lessons');
 click('#modalClose');
 /* ④ 优惠码管理 */
 click('#nav .nav-item[data-page="coupons"]');
