@@ -506,12 +506,14 @@ function seedData(){
    V6 · 星级治理：评级通知 / 降星审批流 / 内部管理数据
    ============================================================ */
 const DM_STATUS={
-  plan  :{label:'待学管写计划',tone:'amber',step:2},
-  review:{label:'待主管确认执行动作',tone:'blue',step:3},
-  decide:{label:'待主管决定是否降星',tone:'purple',step:4},
-  done  :{label:'已结案',tone:'green',step:5}
+  plan    :{label:'待学管写计划',tone:'amber',step:2},
+  review  :{label:'待主管确认执行动作',tone:'blue',step:3},
+  feedback:{label:'待学管写执行反馈',tone:'cyan',step:4},
+  decide  :{label:'待主管确认是否降星',tone:'purple',step:5},
+  done    :{label:'已结案',tone:'green',step:6}
 };
-const DM_STEPS=['触发降星','学管学习管理计划','主管确认执行动作','主管决定是否降星'];
+/* 五步流程：触发（不直接降）→ 学管计划 → 主管确认执行动作 → 执行期到学管写反馈 → 主管确认是否降星 */
+const DM_STEPS=['触发降星','学管学习管理计划','主管确认执行动作','执行期到·学管写反馈','主管确认是否降星'];
 const DM_DAYS=[7,14,30];
 let starRole='manager', noticeFilter='all';
 let qaMgr='all', qaQ='', perfMgr='all';
@@ -585,7 +587,7 @@ function createDemotion(s,toStar){
   state.demotions.unshift({id:'DM-'+s.id+'-'+toStar+'-'+today(),studentId:s.id,name:s.name,
     program:s.program,manager:s.manager,fromStar:s.star,toStar,triggerDate:today(),
     reason:demotionReason(s,toStar),metrics:starMetrics(s),hits:computeDemoteHits(s),status:'plan',
-    plan:null,review:null,decision:null,
+    plan:null,review:null,feedback:null,decision:null,
     timeline:[{at:today(),actor:'系统',action:'触发降星条件',note:`拟由 ${s.star} 星降至 ${toStar} 星；已通知学管，星级暂不变更`}]});
 }
 function findDm(id){ return (state.demotions||[]).find(d=>d.id===id); }
@@ -629,7 +631,7 @@ function seedStarGovernance(){
     const to=Math.max(1,s.star-1), at=shiftDateStr(today(),-(3+i));
     const d={id:'DM-SEED-'+(i+1),studentId:s.id,name:s.name,program:s.program,manager:s.manager,
       fromStar:s.star,toStar:to,triggerDate:at,reason:demotionReason(s,to),metrics:starMetrics(s),hits:computeDemoteHits(s),
-      status:'plan',plan:null,review:null,decision:null,
+      status:'plan',plan:null,review:null,feedback:null,decision:null,
       timeline:[{at,actor:'系统',action:'触发降星条件',note:`拟由 ${s.star} 星降至 ${to} 星；已通知学管，星级暂不变更`}]};
     if(i>=1){
       d.plan={content:i===1?'本周内补交 2 次作业，安排 1 次 1v1 学情沟通，并向家长同步出勤与作业改进目标。':'调整课表至每周 2 次，增加错题复盘，连续 2 周跟踪作业按时率与课堂提问。',
@@ -639,9 +641,9 @@ function seedStarGovernance(){
       d.timeline.push({at:d.plan.submittedAt,actor:d.plan.submittedBy,action:'提交学习管理计划',note:`执行时效 ${d.plan.days} 天 · ${d.plan.content}`});
     }
     if(i>=2){
-      d.review={ok:true,note:'计划动作明确、时效合理，同意进入降星决定环节。',at:shiftDateStr(today(),-1),by:'王主管'};
-      d.status='decide';
-      d.timeline.push({at:d.review.at,actor:'王主管（主管）',action:'确认执行动作 OK',note:d.review.note});
+      d.review={ok:true,note:'计划动作明确、时效合理，同意进入执行期。',at:shiftDateStr(today(),-1),by:'王主管'};
+      d.status='feedback';
+      d.timeline.push({at:d.review.at,actor:'王主管（主管）',action:'确认执行动作 OK · 进入执行期',note:d.review.note});
     }
     state.demotions.push(d);
   });
@@ -826,7 +828,8 @@ function noStudents(msg='当前筛选下暂无学生',colspan=9){ return `<tr><t
 function followUpItems(){
   return (state.followUps||[]).filter(f=>!f.done).map(f=>{
     const s=state.students.find(x=>x.id===f.sid), c=compById(f.compId);
-    return s?{...f,s,c,title:f.type,date:f.date,kind:f.type,type:f.type}:null;
+    /* 自定义标题（如「AMC10 模考节点」）用于展示，标准 type 仍用于归类统计 */
+    return s?{...f,s,c,title:f.title||f.type,label:f.title||f.type,date:f.date,kind:f.type,type:f.type}:null;
   }).filter(Boolean);
 }
 function followTypeTag(t){
@@ -1061,41 +1064,42 @@ function renderDemotionSection(){
     const late=!!(d.plan&&daysUntil(d.plan.deadline)<0&&d.status!=='done');
     const planTxt=d.plan?`${d.plan.days} 天 · 截止 ${fmtDate(d.plan.deadline)}${late?' · 已超时':''}`:'待提交';
     const reviewTxt=d.review?(d.review.ok?'执行动作 OK':'已打回重写'):'—';
+    const fbTxt=d.feedback?({good:'明显改善',partial:'部分改善',none:'未达预期'}[d.feedback.result]+' · '+trim2(d.feedback.note,18)):'待填写';
     const decTxt=d.decision?(d.decision.result==='approved'?`已降为 ${d.toStar} 星`:'维持原星级'):'—';
     let ops='';
     if(d.status==='plan'&&starRole==='manager')ops=`<button class="btn btn-primary btn-sm" data-dm-plan="${saEsc(d.id)}">写学习管理计划</button>`;
     else if(d.status==='review'&&starRole==='supervisor')ops=`<button class="btn btn-primary btn-sm" data-dm-review="${saEsc(d.id)}">确认执行动作</button>`;
-    else if(d.status==='decide'&&starRole==='supervisor')ops=`<button class="btn btn-primary btn-sm" data-dm-decide="${saEsc(d.id)}">决定是否降星</button>`;
-    else if(d.status!=='done')ops=`<span class="dm-wait">等待${d.status==='plan'?'学管提交计划':d.status==='review'?'主管确认动作':'主管决定降星'}</span>`;
+    else if(d.status==='feedback'&&starRole==='manager')ops=`<button class="btn btn-primary btn-sm" data-dm-feedback="${saEsc(d.id)}">写执行反馈</button>`;
+    else if(d.status==='decide'&&starRole==='supervisor')ops=`<button class="btn btn-primary btn-sm" data-dm-decide="${saEsc(d.id)}">确认是否降星</button>`;
+    else if(d.status!=='done')ops=`<span class="dm-wait">等待${({plan:'学管提交计划',review:'主管确认动作',feedback:'学管写执行反馈',decide:'主管确认是否降星'})[d.status]||''}</span>`;
     return `<div class="dm-row">
       <div class="dm-main">
         <div class="dm-title"><b>${saEsc(d.name)}</b><span class="dm-star-flow">${starBadge(d.fromStar)}<i>→</i>${starBadge(d.toStar)}</span>
           <span class="tag ${st.tone}">${st.label}</span>${late?'<span class="tag red">时效已超</span>':''}</div>
         <div class="dm-meta">${saEsc(d.program)} · 学管 ${saEsc(d.manager)} · 触发 ${fmtDate(d.triggerDate)}</div>
-        ${dmHitsHTML(d)}
-        <div class="dm-reason">${saEsc(d.reason)}</div>
+        ${dmHitsHTML(d,true)}
         ${dmFlowHTML(d)}
       </div>
       <div class="dm-side">
         <div class="dm-kv"><span>学习管理计划 / 执行时效</span><b>${saEsc(planTxt)}</b></div>
         <div class="dm-kv"><span>主管确认执行动作</span><b>${saEsc(reviewTxt)}</b></div>
+        <div class="dm-kv"><span>学管执行反馈</span><b>${saEsc(fbTxt)}</b></div>
         <div class="dm-kv"><span>主管降星决定</span><b>${saEsc(decTxt)}</b></div>
         <div class="dm-ops">${ops}<button class="btn btn-ghost btn-sm" data-dm-detail="${saEsc(d.id)}">流程 →</button></div>
       </div></div>`;
   }).join('')||'<div class="im-empty">当前无降星审批工单，所有学生星级稳定。</div>';
   return `<div class="card im-card dm-card">
-    <div class="sec-head"><div class="sec-title">降星审批 <span class="hint">触发降星不直接降星 · 学管写计划 → 主管确认执行动作 → 主管决定是否降星</span></div>
+    <div class="sec-head"><div class="sec-title">降星审批 <span class="hint">触发不直接降 · 学管计划 → 主管确认动作 → 学管写执行反馈 → 主管确认是否降星</span></div>
       <div class="seg mini" id="starRole"><button data-role="manager" class="${starRole==='manager'?'active':''}">学管视角</button><button data-role="supervisor" class="${starRole==='supervisor'?'active':''}">主管视角</button></div></div>
     <div class="dm-stats">
       <div><span>待写计划</span><b>${cnt('plan')}</b></div>
-      <div><span>待主管确认</span><b>${cnt('review')}</b></div>
-      <div><span>待降星决定</span><b>${cnt('decide')}</b></div>
-      <div><span>已结案</span><b>${cnt('done')}</b></div>
-      <div class="dm-stats-note">当前视角 <b>${starRole==='manager'?'学管':'主管'}</b> · 主管批准前学生星级保持不变</div>
+      <div><span>待确认动作</span><b>${cnt('review')}</b></div>
+      <div><span>待执行反馈</span><b>${cnt('feedback')}</b></div>
+      <div><span>待确认降星</span><b>${cnt('decide')}</b></div>
+      <div class="dm-stats-note">当前视角 <b>${starRole==='manager'?'学管':'主管'}</b> · 主管确认降星前学生星级保持不变</div>
     </div>
     <div class="dm-list">${rows}</div>
     ${all.length>10?`<div class="list-foot"><span>显示前 10 条 · 共 ${all.length} 条工单</span></div>`:''}
-    <div class="im-foot">口径：系统检测到客观数据触发降星时仅生成审批工单、星级保持不变；学管提交「学习管理计划 + 执行时效」后流转主管确认执行动作，主管确认 OK 后再决定降星或维持原星级。维持原星级后若指标未继续恶化，不重复触发。</div>
   </div>`;
 }
 function dmRerender(){
@@ -1131,18 +1135,15 @@ function openDmDetail(id){
   openModal('降星审批流程 · '+d.name,`<div class="dm-form">
     <div class="dm-detail-hero"><div><b>${saEsc(d.name)}</b> · ${saEsc(d.program)} · 学管 ${saEsc(d.manager)}</div>
       <div>拟由 ${d.fromStar} 星降为 ${d.toStar} 星 · 当前 ${(DM_STATUS[d.status]||DM_STATUS.plan).label}</div></div>
-    ${dmHitsHTML(d)}
-    <div class="dm-detail-reason"><b>触发依据</b><p>${saEsc(d.reason)}</p></div>
     ${d.plan?`<div class="dm-detail-reason"><b>学习管理计划（执行时效 ${d.plan.days} 天，截止 ${fmtDate(d.plan.deadline)}）</b><p>${saEsc(d.plan.content)}</p></div>`:''}
+    ${d.feedback?`<div class="dm-detail-reason"><b>学管执行反馈（${saEsc(d.feedback.by||'')} · ${fmtDate(d.feedback.at)}）</b><p>${saEsc(d.feedback.note)}</p></div>`:''}
     <div class="dm-detail-reason"><b>审批流转记录</b></div><div class="dm-tl">${rows}</div>
   </div>`,[{t:'关闭',cls:'btn-ghost',fn:closeModal}]);
 }
 function openDmPlan(id){
   const d=findDm(id);if(!d)return;
   openModal('学习管理计划 · '+d.name,`<div class="dm-form">
-    <div class="dm-tip">系统检测到 ${saEsc(d.name)} 触发降星条件（${d.fromStar} 星 → ${d.toStar} 星），<b>星级暂不变更</b>。请针对下方触及的条件逐条填写学习管理计划与执行时效，提交后流转主管确认执行动作。</div>
-    ${dmHitsHTML(d)}
-    <label class="dm-label">系统判定说明</label><div class="dm-readonly">${saEsc(d.reason)}</div>
+    <div class="dm-tip">触发降星条件（${d.fromStar} 星 → ${d.toStar} 星），<b>星级暂不变更</b>。请填写学习管理计划与执行时效，提交后流转主管确认执行动作。</div>
     <label class="dm-label">学习管理计划 <em>*</em></label>
     <textarea id="dmPlanContent" class="dm-textarea" rows="4" placeholder="例：本周内补交 2 次作业，安排 1 次 1v1 学情沟通，向家长同步出勤与作业改进目标…">${saEsc(d.plan?.content||'')}</textarea>
     <label class="dm-label">执行时效 <em>*</em></label>
@@ -1162,12 +1163,12 @@ function submitDmPlan(id){
 function openDmReview(id){
   const d=findDm(id);if(!d)return;
   openModal('主管确认执行动作 · '+d.name,`<div class="dm-form">
-    <div class="dm-tip">学管已提交学习管理计划，请确认执行动作是否 OK；确认 OK 后由主管继续决定是否降星，执行时效 ${d.plan?.days??'—'} 天（截止 ${fmtDate(d.plan?.deadline)}）。</div>
+    <div class="dm-tip">学管已提交学习管理计划，请确认执行动作是否 OK；确认 OK 后进入执行期（${d.plan?.days??'—'} 天，截止 ${fmtDate(d.plan?.deadline)}），由学管回填执行反馈，届时主管再确认是否降星。</div>
     <label class="dm-label">学习管理计划</label><div class="dm-readonly">${saEsc(d.plan?.content||'—')}</div>
     <label class="dm-label">执行动作是否 OK <em>*</em></label>
-    <div class="dm-radios"><label><input type="radio" name="dmOk" value="ok" checked> OK，进入降星决定</label>
+    <div class="dm-radios"><label><input type="radio" name="dmOk" value="ok" checked> OK，进入执行期</label>
       <label><input type="radio" name="dmOk" value="back"> 打回学管重写计划</label></div>
-    <label class="dm-label">主管意见</label><textarea id="dmReviewNote" class="dm-textarea" rows="3" placeholder="例：动作明确、时效合理，同意进入降星决定环节">${saEsc(d.review?.note||'')}</textarea>
+    <label class="dm-label">主管意见</label><textarea id="dmReviewNote" class="dm-textarea" rows="3" placeholder="例：动作明确、时效合理，同意进入执行期">${saEsc(d.review?.note||'')}</textarea>
   </div>`,[{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'提交确认',cls:'btn-primary',fn:()=>submitDmReview(id)}],{wide:true});
 }
 function submitDmReview(id){
@@ -1175,17 +1176,44 @@ function submitDmReview(id){
   const ok=($('input[name="dmOk"]:checked')?.value||'ok')==='ok';
   const note=($('#dmReviewNote')?.value||'').trim()||(ok?'执行动作确认 OK':'请学管重写学习管理计划');
   d.review={ok,note,at:today(),by:'主管'};
-  if(ok){d.status='decide';d.timeline.push({at:today(),actor:'主管',action:'确认执行动作 OK',note});}
+  if(ok){d.status='feedback';d.timeline.push({at:today(),actor:'主管',action:'确认执行动作 OK · 进入执行期',note});}
   else{d.status='plan';d.timeline.push({at:today(),actor:'主管',action:'打回学习管理计划',note});}
-  save();closeModal();dmRerender();toast(ok?'执行动作已确认，待主管决定是否降星':'已打回学管重写计划');
+  save();closeModal();dmRerender();toast(ok?'执行动作已确认，执行期到后请学管写反馈':'已打回学管重写计划');
+}
+/* 执行期到：学管回填执行反馈，随后流转主管确认是否降星 */
+function openDmFeedback(id){
+  const d=findDm(id);if(!d)return;
+  const due=d.plan?.deadline, arrived=due?daysUntil(due)<=0:true;
+  openModal('执行反馈 · '+d.name,`<div class="dm-form">
+    <div class="dm-tip">执行期${due?`（截止 ${fmtDate(due)}）${arrived?'已到':'尚未到，可提前填写'}`:''}。请学管如实填写计划落地与指标改善情况，提交后流转主管确认是否降星。</div>
+    <label class="dm-label">学习管理计划</label><div class="dm-readonly">${saEsc(d.plan?.content||'—')}</div>
+    <label class="dm-label">执行结果 <em>*</em></label>
+    <div class="dm-radios"><label><input type="radio" name="dmFb" value="good" ${d.feedback?.result==='good'?'checked':''}> 明显改善（出勤/作业达标）</label>
+      <label><input type="radio" name="dmFb" value="partial" ${!d.feedback||d.feedback.result==='partial'?'checked':''}> 部分改善</label>
+      <label><input type="radio" name="dmFb" value="none" ${d.feedback?.result==='none'?'checked':''}> 未达预期</label></div>
+    <label class="dm-label">执行反馈说明 <em>*</em></label>
+    <textarea id="dmFbNote" class="dm-textarea" rows="4" placeholder="例：本周已补交 2 次作业，出勤恢复到 92%，家长已同步改进目标…">${saEsc(d.feedback?.note||'')}</textarea>
+  </div>`,[{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'提交反馈',cls:'btn-primary',fn:()=>submitDmFeedback(id)}],{wide:true});
+}
+function submitDmFeedback(id){
+  const d=findDm(id);if(!d)return;
+  const note=($('#dmFbNote')?.value||'').trim();
+  if(!note){toast('请填写执行反馈说明');return;}
+  const result=$('input[name="dmFb"]:checked')?.value||'partial';
+  const label={good:'明显改善',partial:'部分改善',none:'未达预期'}[result];
+  d.feedback={result,note,at:today(),by:d.manager+'（学管）'};
+  d.status='decide';
+  d.timeline.push({at:today(),actor:d.feedback.by,action:'提交执行反馈 · '+label,note});
+  save();closeModal();dmRerender();toast('执行反馈已提交，流转主管确认是否降星');
 }
 function openDmDecide(id){
   const d=findDm(id);if(!d)return;
-  openModal('主管决定是否降星 · '+d.name,`<div class="dm-form">
-    <div class="dm-tip">执行动作已确认 OK，请最终决定是否降星。<b>批准降星</b>后学生星级由 ${d.fromStar} 星正式调整为 ${d.toStar} 星；<b>维持原星级</b>则星级不变并抑制重复触发。</div>
+  openModal('主管确认是否降星 · '+d.name,`<div class="dm-form">
+    <div class="dm-tip">执行期已结束并收到学管反馈，请结合计划落地情况最终确认是否降星。<b>批准降星</b>后由 ${d.fromStar} 星正式调整为 ${d.toStar} 星；<b>维持原星级</b>则不变并抑制重复触发。</div>
     <label class="dm-label">学习管理计划 / 执行时效</label><div class="dm-readonly">${saEsc(d.plan?.content||'—')}（${d.plan?.days??'—'} 天，截止 ${fmtDate(d.plan?.deadline)}）</div>
     <label class="dm-label">主管确认意见</label><div class="dm-readonly">${saEsc(d.review?.note||'—')}</div>
-    <label class="dm-label">降星决定 <em>*</em></label>
+    <label class="dm-label">学管执行反馈</label><div class="dm-readonly">${{good:'明显改善',partial:'部分改善',none:'未达预期'}[d.feedback?.result]||'—'} · ${saEsc(d.feedback?.note||'—')}</div>
+    <label class="dm-label">是否降星 <em>*</em></label>
     <div class="dm-radios"><label><input type="radio" name="dmDec" value="approved"> 批准降星（${d.fromStar} 星 → ${d.toStar} 星）</label>
       <label><input type="radio" name="dmDec" value="rejected" checked> 维持原星级（${d.fromStar} 星）</label></div>
     <label class="dm-label">决定说明</label><textarea id="dmDecideNote" class="dm-textarea" rows="3" placeholder="例：计划已完成、指标回升，暂不降星；或计划未达标，按规则降星"></textarea>
@@ -1603,11 +1631,13 @@ function buildDashboardReminders(ss){
 }
 function followUpRow(x,showComp){
   const du=daysUntil(x.date), od=du<0;
+  const customTitle=x.title&&x.title!==x.type?`<span class="fu-custom-title" title="${saEsc(x.title)}">${saEsc(trim2(x.title,26))}</span>`:'';
   return `<div class="node-row fu-row" data-stu="${x.s.id}">
     <div class="node-ic ${od?'ic-red':'ic-brand'}"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
-    <div class="fu-main"><div class="node-t"><span class="fu-name">${x.s.name}</span> ${followTypeTag(x.type)}</div>
+    <div class="fu-main"><div class="node-t"><span class="fu-name">${x.s.name}</span> ${followTypeTag(x.type)}${customTitle}</div>
       <div class="node-m">${showComp&&x.c?x.c.name+' · ':''}${x.s.program} · ${fmtDate(x.date)}</div></div>
     <div class="node-time ${od?'od':''}">${od?'逾期 '+Math.abs(du)+' 天':du===0?'今天':'剩 '+du+' 天'}</div>
+    <button class="ev2-ico fu-edit" data-editfollow="${x.id}" title="编辑待办">✎</button>
     <button class="fu-done" data-fudone="${x.id}" title="标记完成">✓</button>
   </div>`;
 }
@@ -1964,6 +1994,7 @@ function allModuleTasks(){
   }));
 /* V9：9 类标准任务按 FOLLOW_MODULE 分派到赛事 / 动态管理 / 基础服务 */
   followUpItems().forEach(f=>{
+    /* 标题保持「标准类型 · 学生」前缀，确保 followKindOf / 聚合统计口径不被自定义标题破坏 */
     out.push(mkTask(f.id,FOLLOW_MODULE[f.type]||'basic',f.type+' · '+f.s.name,f.note,f.date,[f.s],null,f.c));
   });
   ['three','two','one'].forEach(star=>{
@@ -2031,7 +2062,7 @@ function renderEvents(){
   const un=unfinishedRows(tasks);
   return `
   <div class="page-head"><div class="page-title">赛事与任务</div>
-    <div class="page-desc">四个模块独立配置、实时生效。9 类标准任务按业务归属分派：<b>报名跟进 / 准考证下载 / 考前提醒 / 作品提交 → 赛事任务</b>；<b>每周错题归因更新 / 连续缺勤补课方案 / 模考下滑三方沟通 → 学习动态管理任务</b>；<b>课前提醒 / 课后反馈 → 基础服务</b>。近期任务按「任务 - 总人数 - 已完成人数 - 未完成人数 - 未完成名单」汇总，未完成名单可一键导出。</div></div>
+    <div class="page-desc"><button class="btn btn-primary btn-sm" id="btnCreateTodo">+ 创建待办</button></div></div>
   <div class="mod-tabs" id="moduleTabs">${tabs.map(([k,lb])=>`<button class="${eventModule===k?'active':''}" data-module="${k}">${lb}<span>${tasks.filter(t=>t.module===k).length}</span></button>`).join('')}</div>
   ${eventModule==='race'?renderRaceModule(ranges):eventModule==='dynamic'?renderDynamicModule(tasks,ranges):eventModule==='basic'?renderBasicModule(tasks,ranges):renderPromoModule(tasks)}
   ${renderRecentSection(ranges,tasks,recent,un)}`;
@@ -2108,11 +2139,10 @@ function renderRaceModule(ranges){
   <div class="grid ev2-lower">
     <div class="card ev2-card"><div class="sec-head"><div class="sec-title">各赛事任务完成统计</div><span class="tag green">管理层</span></div>
       <div style="overflow-x:auto"><table class="tbl"><thead><tr><th>赛事</th><th>分类</th><th>参与人数</th><th>任务数</th><th>完成</th><th>未完成</th><th>完成率</th></tr></thead><tbody>${mgmtRows}</tbody></table></div></div>
-    <div class="card ev2-card"><div class="sec-head"><div class="sec-title">任务归类口径 <span class="hint">9 类标准任务</span></div>
+    <div class="card ev2-card"><div class="sec-head"><div class="sec-title">任务归类口径 <span class="hint">待办按业务归属自动归类</span></div>
       <span class="tag amber">V9</span></div>
-      <div class="note-box" style="margin-bottom:12px">赛事任务包含<b>报名跟进 / 准考证下载 / 考前提醒 / 作品提交</b>；<b>每周错题归因更新 / 连续缺勤补课方案 / 模考下滑三方沟通</b>归动态管理任务；<b>课前提醒 / 课后反馈</b>归基础服务。</div>
       <div class="bs-entry"><div class="bs-entry-types">${FOLLOW_TYPES.map(k=>`<span>${followTypeTag(k)}</span>`).join('')}</div>
-        <button class="btn btn-primary btn-sm" data-module="basic">前往基础服务 →</button></div>
+        <button class="btn btn-primary btn-sm" id="btnCreateTodo2">+ 创建待办</button></div>
     </div>
   </div>
   ${renderFollowPanel('race',ranges,allModuleTasks())}`;
@@ -2529,27 +2559,70 @@ function openTaskEditor(taskId){
     save(); closeModal(); $('#content').innerHTML=renderEvents(); bindPage(); toast('任务已保存');
   }}]);
 }
-/* V9 新增标准任务：按当前模块只列出归属该模块的类型，避免归类错乱 */
-function openFollowEditor(module){
-  const mod=FOLLOW_MODULE_META[module]?module:'basic';
-  const types=MODULE_TYPES(mod), meta=FOLLOW_MODULE_META[mod];
+/* 创建 / 编辑待办：支持「按项目批量」生成，也支持单条编辑；创建后同步到总览跟进任务 */
+function openFollowEditor(module,followId){
+  const editing=!!followId;
+  const cur=editing?(state.followUps||[]).find(x=>x.id===followId):null;
+  if(editing&&!cur){toast('待办不存在或已完成');return;}
   const stus=state.students||[];
   if(!stus.length){toast('暂无在管学生');return;}
-  openModal(meta.add,`
-    <div class="field"><label>任务类型</label><select id="feType">${types.map(t=>`<option>${t}</option>`).join('')}</select></div>
+  const mod=cur?(FOLLOW_MODULE[cur.type]||'basic'):(FOLLOW_MODULE_META[module]?module:'basic');
+  const meta=FOLLOW_MODULE_META[mod];
+  /* 编辑时允许跨类型调整，因此列出全部 9 类；新建时仍按当前模块过滤 */
+  const types=editing?FOLLOW_TYPES:MODULE_TYPES(mod);
+  const curType=cur?.type||types[0];
+  const progs=[...new Set(stus.map(s=>s.program).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
+  const comps=(state.competitions||[]).filter(c=>c.status==='on');
+  const curProgram=cur?.program||compById(cur?.compId)?.program||'';
+  const scopeOpts=editing
+    ?`<div class="field"><label>修改范围</label><select id="feScope"><option value="one">仅此条待办</option>${curProgram?`<option value="program">该项目全部学生（${stus.filter(s=>s.program===curProgram).length} 人，含本条）</option>`:''}</select></div>`
+    :`<div class="field"><label>创建范围</label><select id="feScope"><option value="program">整个项目（该项目所有学生各生成一条）</option><option value="one">指定学生</option></select></div>`;
+  openModal(editing?'编辑待办':'创建待办',`
     <div class="grid g2">
-      <div class="field"><label>学生</label><select id="feStu">${stus.map(s=>`<option value="${s.id}">${s.name} · ${s.grade} · ${s.program}</option>`).join('')}</select></div>
-      <div class="field"><label>截止日期</label><input type="date" id="feDate" value="${today()}"></div>
+      <div class="field"><label>任务类型</label><select id="feType">${types.map(t=>`<option ${t===curType?'selected':''}>${t}</option>`).join('')}</select></div>
+      <div class="field"><label>标题（可选，如「AMC10 模考报名节点」）</label><input id="feTitle" value="${saEsc(cur?.title||'')}" placeholder="留空则使用任务类型作为标题"></div>
     </div>
-    <div class="field"><label>任务说明</label><input id="feNote" value="${FOLLOW_NOTE[types[0]]}" placeholder="具体要做什么"></div>
-    <div class="note-box">当前归入「<b>${lbOfModule(mod)}</b>」。9 类标准任务口径：报名跟进 / 准考证下载 / 考前提醒 / 作品提交 → 赛事任务；每周错题归因更新 / 连续缺勤补课方案 / 模考下滑三方沟通 → 学习动态管理任务；课前提醒 / 课后反馈 → 基础服务。标记完成后看板、近期任务与学生档案「任务清单」同步更新。</div>`,
-  [{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'添加任务',cls:'btn-primary',fn:()=>{
-    const type=$('#feType').value, sid=$('#feStu').value, date=$('#feDate').value, note=$('#feNote').value.trim();
+    ${scopeOpts}
+    <div class="grid g2">
+      <div class="field" id="feProgWrap"><label>项目 / 竞赛线</label><select id="feProg">${progs.map(p=>`<option value="${saEsc(p)}" ${p===curProgram?'selected':''}>${saEsc(p)}（${stus.filter(s=>s.program===p).length} 人）</option>`).join('')}</select></div>
+      <div class="field" id="feStuWrap" style="display:none"><label>学生</label><select id="feStu">${stus.map(s=>`<option value="${s.id}" ${s.id===cur?.sid?'selected':''}>${s.name} · ${s.grade} · ${s.program}</option>`).join('')}</select></div>
+    </div>
+    <div class="grid g2">
+      <div class="field"><label>截止日期</label><input type="date" id="feDate" value="${cur?.date||today()}"></div>
+      <div class="field"><label>关联赛事（可选）</label><select id="feComp"><option value="">不关联</option>${comps.map(c=>`<option value="${c.id}" ${c.id===cur?.compId?'selected':''}>${saEsc(c.name)}</option>`).join('')}</select></div>
+    </div>
+    <div class="field"><label>任务说明</label><input id="feNote" value="${saEsc(cur?.note||FOLLOW_NOTE[curType])}" placeholder="具体要做什么"></div>
+    <div class="note-box" id="feHint">${editing?'修改后看板、近期任务与学生档案「任务清单」同步更新。':'按项目创建后，该项目所有学生各生成一条待办，并同步显示在总览的跟进任务中。'}</div>`,
+  [{t:'取消',cls:'btn-ghost',fn:closeModal},{t:editing?'保存修改':'创建待办',cls:'btn-primary',fn:()=>{
+    const type=$('#feType').value, title=$('#feTitle').value.trim(), date=$('#feDate').value;
+    const note=$('#feNote').value.trim()||FOLLOW_NOTE[type], scope=$('#feScope').value;
+    const compId=$('#feComp').value||null;
     if(!date){toast('请选择截止日期');return;}
-    state.followUps.push({id:'F'+Date.now(),type,sid,compId:null,date,note:note||FOLLOW_NOTE[type],done:false});
-    save();closeModal();$('#content').innerHTML=renderEvents();bindPage();toast('任务已添加');
-  }}]);
-  $('#feType').onchange=()=>{ $('#feNote').value=FOLLOW_NOTE[$('#feType').value]; };
+    const program=scope==='one'?(stus.find(s=>s.id===$('#feStu').value)||{}).program:($('#feProg')?.value||'');
+    if(!program){toast('请选择项目');return;}
+    const comp=compId?compById(compId):null;
+    const groupId=cur?(cur.groupId||cur.id):('F'+Date.now());
+    if(editing){
+      const targets=scope==='program'?state.followUps.filter(x=>x.groupId===groupId||x.id===groupId):[cur];
+      targets.forEach(f=>{f.type=type;f.title=title;f.date=date;f.note=note;f.program=program;if(compId)f.compId=compId;});
+      save();closeModal();navigate(currentPage);
+      toast(scope==='program'?`已更新该项目 ${targets.length} 条待办`:'待办已更新');return;
+    }
+    const targets=scope==='one'?stus.filter(s=>s.id===$('#feStu').value):stus.filter(s=>s.program===program);
+    if(!targets.length){toast('该项目下暂无学生');return;}
+    targets.forEach((s,i)=>state.followUps.push({id:'F'+Date.now()+'_'+i,groupId,sid:s.id,type,title,program,compId:comp?.id||null,date,note,done:false}));
+    save();closeModal();navigate(currentPage);
+    toast(scope==='one'?'待办已添加':`已添加：为「${program}」的 ${targets.length} 名学生创建待办`);
+  }}],{wide:true});
+  const syncScope=()=>{
+    const scope=$('#feScope').value;
+    const one=scope==='one';
+    $('#feProgWrap').style.display=one?'none':'';
+    $('#feStuWrap').style.display=one?'':'none';
+  };
+  $('#feScope').onchange=syncScope;
+  $('#feType').onchange=()=>{ if(!$('#feTitle').value)$('#feNote').value=FOLLOW_NOTE[$('#feType').value]; };
+  syncScope();
 }
 function delTask(taskId){
   const comp=compById(activeComp); if(!comp)return;
@@ -2642,6 +2715,7 @@ document.addEventListener('click',e=>{
   const nrr=e.target.closest('[data-rn-read]'); if(nrr){markNoticeRead(nrr.dataset.rnRead);return;}
   const dmp=e.target.closest('[data-dm-plan]'); if(dmp){openDmPlan(dmp.dataset.dmPlan);return;}
   const dmr=e.target.closest('[data-dm-review]'); if(dmr){openDmReview(dmr.dataset.dmReview);return;}
+  const dmf=e.target.closest('[data-dm-feedback]'); if(dmf){openDmFeedback(dmf.dataset.dmFeedback);return;}
   const dmd=e.target.closest('[data-dm-decide]'); if(dmd){openDmDecide(dmd.dataset.dmDecide);return;}
   const dmv=e.target.closest('[data-dm-detail]'); if(dmv){openDmDetail(dmv.dataset.dmDetail);return;}
   /* V6 内部管理：质检 / 学管绩效 */
@@ -2675,6 +2749,7 @@ document.addEventListener('click',e=>{
     $('#content').innerHTML=renderEvents();bindPage();openAggregateNames(ag.dataset.aggkind);toast('已标记完成');
     return;}
   const em=e.target.closest('[data-exportmgr]'); if(em){exportManagerRoster(em.dataset.exportmgr);return;}
+  const fet=e.target.closest('[data-editfollow]'); if(fet){openFollowEditor(undefined,fet.dataset.editfollow);return;}
   const fd=e.target.closest('[data-fudone]'); if(fd){
     const f=(state.followUps||[]).find(x=>x.id===fd.dataset.fudone);
     if(f){f.done=true;save();navigate(currentPage);toast('跟进任务已完成');}
@@ -2849,6 +2924,8 @@ function bindPage(){
     const bt=$('#btnAddTask');if(bt)bt.onclick=()=>openTaskEditor(null);
     const bn=$('#btnAddNode');if(bn)bn.onclick=openNodeEditor;
     const bf=$('#btnAddFollow');if(bf)bf.onclick=()=>openFollowEditor(FOLLOW_MODULE_META[eventModule]?eventModule:'basic');
+    const bct=$('#btnCreateTodo');if(bct)bct.onclick=()=>openFollowEditor('race');
+    const bct2=$('#btnCreateTodo2');if(bct2)bct2.onclick=()=>openFollowEditor('race');
     const bs=$('#btnScoreLine');if(bs)bs.onclick=openScoreLineEditor;
     const bp=$('#btnAddPromo');if(bp)bp.onclick=()=>openPromoEditor(null);
     const be=$('#btnExportUnfinished');if(be)be.onclick=()=>exportUnfinished($('#exportTaskSelect')?.value||'');
@@ -2948,7 +3025,7 @@ function studentTabContent(s){
 function studentTaskItems(s){
   const out=[];
   (state.followUps||[]).filter(f=>f.sid===s.id).forEach(f=>{
-    out.push({module:FOLLOW_MODULE[f.type]||'basic',type:f.type,title:f.type,
+    out.push({module:FOLLOW_MODULE[f.type]||'basic',type:f.type,title:f.title||f.type,
       note:f.note||FOLLOW_NOTE[f.type]||'',due:f.date,done:!!f.done,kind:'follow',id:f.id,comp:compById(f.compId)?.name||''});
   });
   allModuleTasks().filter(t=>!isFollowTask(t)&&(t.assign||[]).some(a=>a.id===s.id)).forEach(t=>{

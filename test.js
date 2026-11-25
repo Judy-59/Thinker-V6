@@ -524,9 +524,10 @@ const rnId6=doc.querySelector('[data-rn-read]')?.dataset.rnRead;
 assert(rnId6,'V6 unread notice has mark-read button');
 click('[data-rn-read]');
 assert(W.eval('findNotice('+JSON.stringify(rnId6)+').read')===true,'V6 mark notice read persisted');
-/* ③ 降星审批：触发不直接降星 + 四步流转 */
+/* ③ 降星审批：触发不直接降星 + 五步流转（含执行期学管反馈） */
 assert(doc.querySelector('.dm-card')&&txt('.dm-card').includes('降星审批'),'V6 demotion approval section');
-assert(txt('.dm-flow').includes('学管学习管理计划')&&txt('.dm-flow').includes('主管确认执行动作')&&txt('.dm-flow').includes('主管决定是否降星'),'V6 four-step approval flow labels');
+assert(txt('.dm-flow').includes('学管学习管理计划')&&txt('.dm-flow').includes('主管确认执行动作')&&txt('.dm-flow').includes('执行期到·学管写反馈')&&txt('.dm-flow').includes('主管确认是否降星'),'V10 five-step approval flow labels');
+assert(!txt('.dm-row').includes('系统判定由'),'V10 verbose system verdict text removed from demotion cards');
 const dm1=W.eval('findDm("DM-SEED-1")');
 assert(dm1&&dm1.status==='plan','V6 seeded demotion ticket at plan stage');
 const starBefore6=W.eval('perfStudentRows("all","").find(s=>s.id==='+JSON.stringify(dm1.studentId)+')?.star');
@@ -549,8 +550,19 @@ assert(reviewBtn6,'V6 supervisor can confirm execution action');
 reviewBtn6.click();
 assert(doc.querySelector('input[name="dmOk"]')&&txt('#modalBody').includes('执行动作是否 OK'),'V6 supervisor action-confirm form');
 doc.querySelectorAll('#modalFoot button')[1].click();
-assert(W.eval('findDm('+JSON.stringify(dm1.id)+').status')==='decide','V6 action OK -> pending downgrade decision');
-/* 主管决定是否降星 */
+assert(W.eval('findDm('+JSON.stringify(dm1.id)+').status')==='feedback','V10 action OK -> execution period, pending manager feedback');
+/* 执行期到：学管写执行反馈 */
+click('#starRole [data-role="manager"]');
+const fbBtn6=doc.querySelector('[data-dm-feedback="'+dm1.id+'"]');
+assert(fbBtn6,'V10 manager can write execution feedback');
+fbBtn6.click();
+assert(doc.querySelector('#dmFbNote')&&doc.querySelector('input[name="dmFb"]'),'V10 feedback form has result + note');
+doc.querySelector('#dmFbNote').value='测试：作业已补齐，出勤回升至 92%，家长已同步';
+doc.querySelectorAll('#modalFoot button')[1].click();
+assert(W.eval('findDm('+JSON.stringify(dm1.id)+').status')==='decide','V10 feedback submitted -> pending downgrade decision');
+assert(W.eval('findDm('+JSON.stringify(dm1.id)+').feedback.result')==='partial','V10 execution feedback recorded');
+/* 主管确认是否降星 */
+click('#starRole [data-role="supervisor"]');
 const decideBtn6=doc.querySelector('[data-dm-decide="'+dm1.id+'"]');
 assert(decideBtn6,'V6 supervisor can decide whether to downgrade');
 decideBtn6.click();
