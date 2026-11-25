@@ -1353,3 +1353,39 @@ input:focus::placeholder,textarea:focus::placeholder{color:#c6cec9}
 .ev2-node-ops{display:inline-flex;gap:2px;margin-left:2px;opacity:.35;transition:opacity .15s}
 .ev2-node:hover .ev2-node-ops{opacity:1}
 .ev2-node-ops .ev2-ico{width:22px;height:22px}
+
+/* ============ V13：填写框统一美化（覆盖无 type 属性的 input，修正 V12 选择器遗漏） ============ */
+/* 命中所有文本类输入：无 type / text / date / number / search / tel / email 等；排除勾选框与按钮 */
+input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=button]):not([type=submit]):not([type=color]),
+textarea,select{
+  font-family:inherit;
+  font-size:13px;
+  color:#1f2d28;
+  background:#fff;
+  border:1px solid #d5ded9;
+  border-radius:9px;
+  padding:9px 12px;
+  line-height:1.55;
+  box-shadow:0 1px 2px rgba(16,60,42,.035);
+  transition:border-color .16s,box-shadow .16s,background .16s;
+  outline:none;
+}
+input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=button]):not([type=submit]):not([type=color]):hover,
+textarea:hover,select:hover{border-color:#a9cdbc;background:#fdfffe}
+input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=button]):not([type=submit]):not([type=color]):focus,
+textarea:focus,select:focus{
+  border-color:var(--brand);
+  box-shadow:0 0 0 3px var(--brand-l),0 1px 2px rgba(16,60,42,.05);
+  background:#fff;
+}
+input::placeholder,textarea::placeholder{color:#aeb8b3;transition:color .16s}
+input:focus::placeholder,textarea:focus::placeholder{color:#c9d1cc}
+/* 多行说明框：更高、行距更舒适、可拖拽 */
+textarea{min-height:64px;resize:vertical;line-height:1.7}
+/* 任务标题 / 任务说明专用框：更饱满 */
+.form-input{min-height:42px}
+textarea.form-input{min-height:76px;padding:11px 13px}
+/* 日期框图标与文字对齐 */
+input[type=date]{min-height:40px;color-scheme:light}
+/* select 下拉箭头留白 */
+select{padding-right:30px;appearance:none;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235b6472' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M6 9l6 6 6-6'/></svg>");background-repeat:no-repeat;background-position:right 10px center}

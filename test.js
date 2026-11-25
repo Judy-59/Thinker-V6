@@ -414,7 +414,7 @@ assert(txt('.hrs-sum-tbl tfoot').includes('去重后合计'),'V7 summary footer 
 const detailHead=txt('.hrs-detail-tbl thead');
 assert(['竞赛名称','上课时间','课时','出勤学生数','课节名称','导师','班级'].every(h=>detailHead.includes(h)),'V7 detail matches Excel 7-column layout');
 assert(doc.querySelectorAll('.hrs-comp-row').length===0,'V7 detail is flat, no per-competition group rows');
-assert(txt('.hrs-detail-tbl tfoot').includes('总共')&&txt('.hrs-detail-tbl tfoot').includes('去重后数值'),'V7 detail footer has 总共 / 去重后数值');
+assert(txt('.hrs-detail-tbl tfoot').includes('总共')&&!txt('.hrs-detail-tbl tfoot').includes('去重后数值')&&doc.querySelector('.hrs-detail-tbl tfoot .hrs-num'),'V13 detail footer shows numeric 涉及学生数 (no 去重后数值 text)');
 /* 班课去重：同一堂课多个学生只计一次课时 */
 const sessN=W.eval('classSessions().length');
 const merged=W.eval('classSessions().filter(o=>o.students.size>1).length');
@@ -852,6 +852,33 @@ W.eval('compById("C1").nodes.push({n:"临时节点",date:today(),done:false})');
 assert(/input::placeholder,textarea::placeholder\{color:/.test(css12),'V12 input beautify placeholder style present');
 assert(/\.sa-tl-text,\.sa-note,\.gr-hw-eval,\.sa-table td[^}]*white-space:pre-wrap/.test(css12),'V12 archive text keeps line breaks');
 console.log('✓ V12 card spacing + comp-focused recent tasks + node CRUD + input beautify + archive line breaks');
+
+/* 20. V13：填写框美化 + 人数自洽 + 课时/绩效合计 */
+const css13=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
+/* ① 任务标题独占一行 + 任务说明改 textarea */
+click('#nav .nav-item[data-page="events"]');
+const pvBtn13=doc.querySelector('[data-eview="publish"]'); if(pvBtn13)pvBtn13.click();
+assert(doc.querySelector('#pubTitle')&&doc.querySelector('#pubTitle').classList.contains('form-input'),'V13 task title uses form-input');
+assert(doc.querySelector('#pubNote')&&doc.querySelector('#pubNote').tagName==='TEXTAREA','V13 task note is a multiline textarea');
+assert(/input:not\(\[type=checkbox\]\)/.test(css13)&&/textarea\.form-input\{min-height:76px/.test(css13),'V13 global input beautify covers no-type inputs');
+/* ② compStats 人数自洽：完成+未完成=参与人数 */
+const compIds13=getState11().competitions.map(function(c){return c.id;});
+const cs13=W.eval('JSON.stringify('+JSON.stringify(compIds13)+'.map(function(id){var s=compStats(compById(id));return {n:s.n,done:s.done,undone:s.undone,ok:s.done+s.undone===s.n};}))');
+const csArr13=JSON.parse(cs13);
+assert(csArr13.every(x=>x.ok),'V13 compStats done+undone equals participant count (人数口径自洽)');
+const mgmt13=txt('#content');
+assert(!/去重后数值/.test(mgmt13),'V13 no stale 去重后数值 text on events page');
+/* ③ 课时统计明细合计：出勤学生数为数字 */
+click('#nav .nav-item[data-page="hours"]');
+const footCells13=doc.querySelectorAll('.hrs-detail-tbl tfoot .hrs-num');
+assert(footCells13.length>=2&&/^\d+$/.test(footCells13[footCells13.length-1].textContent.trim()),'V13 hours detail footer shows numeric 涉及学生数');
+/* ④ 学管绩效 - 本月课消明细有合计行 */
+click('#nav .nav-item[data-page="internal"]');
+const perfSub=doc.querySelector('[data-view="performance"]')||[...doc.querySelectorAll('[data-view]')].find(b=>b.dataset.view==='performance');
+if(perfSub)perfSub.click();
+const pfTotal13=doc.querySelector('.pf-card .im-tbl tfoot .im-total-row, .pf-card .im-total-row');
+assert(pfTotal13&&txt('.pf-card').includes('学管 - 本月课消明细'),'V13 performance consume detail has 合计 row');
+console.log('✓ V13 input beautify + self-consistent headcount + hours/performance totals');
 
 console.log('\n===== ERRORS ('+errors.length+') =====');
 errors.forEach(e=>console.log('✗',e));

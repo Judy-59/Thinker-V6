@@ -1006,12 +1006,13 @@ function renderHoursSumTable(list,dim){
 }
 function renderHoursDetailTable(list){
   const totalHours=list.reduce((a,o)=>a+o.lessons,0);
+  const allStu=new Set(); list.forEach(o=>o.students.forEach(id=>allStu.add(id))); // 去重后的涉及学生
   const rows=list.map(o=>`<tr>
     <td>${saEsc(o.program)}</td><td>${saEsc(o.date+' '+o.time)}</td>
     <td class="hrs-num">${o.lessons}</td><td class="hrs-num">${o.students.size}</td>
     <td title="${saEsc(o.lesson)}">${saEsc(o.lesson)}</td><td>${saEsc(o.teacher||'—')}</td><td>${saEsc(o.className)}</td></tr>`).join('')
     ||'<tr><td colspan="7" class="hrs-empty">当前筛选下暂无课消记录</td></tr>';
-  const foot=`<tfoot><tr class="hrs-total-row"><td>总共</td><td></td><td class="hrs-num">${totalHours}</td><td>去重后数值</td><td></td><td></td><td></td></tr></tfoot>`;
+  const foot=`<tfoot><tr class="hrs-total-row"><td>总共</td><td></td><td class="hrs-num">${totalHours}</td><td class="hrs-num">${allStu.size}</td><td></td><td></td><td></td></tr></tfoot>`;
   return `<div class="hrs-table-wrap"><table class="tbl hrs-detail-tbl"><thead><tr><th>竞赛名称</th><th>上课时间</th><th>课时</th><th>出勤学生数</th><th>课节名称</th><th>导师</th><th>班级</th></tr></thead><tbody>${rows}</tbody>${foot}</table></div>`;
 }
 function renderHoursPanel(){
@@ -1033,7 +1034,7 @@ function renderHoursPanel(){
     <div id="hrsSumWrap">${renderHoursSumTable(list,hoursDim)}</div>
     <div class="hrs-subtitle">课消明细 <span class="hint">竞赛名称 - 上课时间 - 课时 - 出勤学生数 - 课节名称 - 导师 - 班级</span></div>
     <div id="hrsDetailWrap">${renderHoursDetailTable(list)}</div>
-    <div class="hrs-foot">口径：仅统计课表中「已完成」课次与手动登记的本月课消；同一「班级 + 上课日期 + 时段」视为同一堂课，班课只计一次课时，出勤学生数为该堂课实到人数（课消中标为「未出勤」的学生不计入，「未出勤(不扣课时)」不产生课消）。汇总表末行「去重后合计」为全局课消；明细末行「总共」为筛选后课消合计（去重后数值）。</div>
+    <div class="hrs-foot">口径：仅统计课表中「已完成」课次与手动登记的本月课消；同一「班级 + 上课日期 + 时段」视为同一堂课，班课只计一次课时，出勤学生数为该堂课实到人数（课消中标为「未出勤」的学生不计入，「未出勤(不扣课时)」不产生课消）。汇总表末行「去重后合计」为全局课消；明细末行「总共」的课时为筛选后课消合计、出勤学生数为涉及上课的去重学生人数。</div>
   </div>`;
 }
 /* 搜索框输入时只刷新两张表，避免重建导致输入焦点丢失 */
@@ -1059,7 +1060,7 @@ function exportHours(scope){
   lines.push('');
   lines.push(['竞赛名称','上课时间','课时','出勤学生数','课节名称','导师','班级'].map(esc).join(','));
   list.forEach(o=>lines.push([o.program,o.date+' '+o.time,o.lessons,o.students.size,o.lesson,o.teacher,o.className].map(esc).join(',')));
-  lines.push(['总共','',list.reduce((a,o)=>a+o.lessons,0),'去重后数值','','',''].map(esc).join(','));
+  lines.push(['总共','',list.reduce((a,o)=>a+o.lessons,0),allStu.size,'','',''].map(esc).join(','));
   downloadBlob('\uFEFF'+lines.join('\r\n'),`课时统计_${scope==='all'?'全部':hoursDim==='mentor'?'按导师':'按学管'}_${today()}.csv`,'text/csv;charset=utf-8');
   toast(`已导出 ${list.length} 堂课、${list.reduce((a,o)=>a+o.lessons,0)} 课时`);
 }
@@ -1353,8 +1354,9 @@ function renderPerfSection(){
         <button class="btn btn-primary btn-sm" id="btnExportPerf">导出绩效明细</button></span></div>
     <div class="im-tip">${ICON.chart(14)} <span>按学管汇总本月课消与服务学生；服务学生明细按「项目 - 本月在服务人数 - 本月新签人数 - 本月结项人数」统计，点击数字可查看对应学生名单。</span></div>
     <div class="im-subtitle">学管 - 本月课消明细 <span class="hint">${perfMgr==='all'?'全部学管':saEsc(perfMgr)} · 共 ${hours} 课时 / ${list.length} 堂课（班课去重）· 涉及 ${stuSet.size} 名学生</span></div>
-    <div class="im-table-wrap"><table class="tbl im-tbl"><thead><tr><th>学管</th><th>竞赛名称</th><th>上课时间</th><th>课时</th><th>出勤学生数</th><th>课节名称</th><th>导师</th></tr></thead><tbody>${sessRows}</tbody></table></div>
-    ${list.length>20?`<div class="list-foot"><span>课消明细显示前 20 堂 · 共 ${list.length} 堂课（导出含全部）</span></div>`:''}
+    <div class="im-table-wrap"><table class="tbl im-tbl"><thead><tr><th>学管</th><th>竞赛名称</th><th>上课时间</th><th>课时</th><th>出勤学生数</th><th>课节名称</th><th>导师</th></tr></thead><tbody>${sessRows}</tbody>
+      <tfoot><tr class="im-total-row"><td>合计</td><td>—</td><td>${list.length} 堂课</td><td class="im-num">${hours}</td><td class="im-num">${stuSet.size}</td><td>—</td><td>—</td></tr></tfoot></table></div>
+    ${list.length>20?`<div class="list-foot"><span>课消明细显示前 20 堂 · 共 ${list.length} 堂课（导出含全部）· 合计为全部 ${list.length} 堂课数据</span></div>`:''}
     <div class="im-subtitle">服务学生明细 <span class="hint">项目 - 本月在服务人数 - 本月新签人数 - 本月结项人数</span></div>
     <div class="im-table-wrap"><table class="tbl im-tbl"><thead><tr><th>项目</th><th>本月在服务人数</th><th>本月新签人数</th><th>本月结项人数</th><th>学生名单</th></tr></thead><tbody>${progRows}</tbody>
       <tfoot><tr class="im-total-row"><td>合计</td><td class="im-num">${tot.serving}</td><td class="im-num">${tot.newSign}</td><td class="im-num">${tot.ended}</td><td>—</td></tr></tfoot></table></div>
@@ -2029,11 +2031,21 @@ function visibleComps(){
 }
 function compStats(c){
   const stus=studentsOfProgram(c.program);
+  /* 人数口径：完成/未完成按「学生」统计（非任务×学生人次），确保 完成+未完成=参与人数 自洽。
+     一名学生：其名下全部任务均完成才计入「完成」，否则计入「未完成」。 */
   let done=0,undone=0,doing=0,overdue=0;
-  c.tasks.forEach(t=>stus.forEach(s=>{ const st=taskStatus(t.id,s.id);
-    if(st==='done')done++;else{undone++; if(st==='doing')doing++; if(isPast(t.due))overdue++;}
-  }));
-  return {n:stus.length,tasks:c.tasks.length,done,undone,doing,overdue,rate:(done+undone)?Math.round(done/(done+undone)*100):0};
+  stus.forEach(s=>{
+    const tasks=c.tasks||[];
+    if(!tasks.length){undone++;return;}
+    const allDone=tasks.every(t=>taskStatus(t.id,s.id)==='done');
+    if(allDone){done++;}
+    else{
+      undone++;
+      if(tasks.some(t=>taskStatus(t.id,s.id)==='doing'))doing++;
+      if(tasks.some(t=>taskStatus(t.id,s.id)!=='done'&&isPast(t.due)))overdue++;
+    }
+  });
+  return {n:stus.length,tasks:c.tasks.length,done,undone,doing,overdue,rate:stus.length?Math.round(done/stus.length*100):0};
 }
 /* 三模块统一任务实例：赛事任务 / 学习动态管理任务 / 促签任务 */
 function starNum(star){ return star==='three'?3:star==='two'?2:star==='one'?1:0; }
@@ -2250,9 +2262,9 @@ function renderPublishModule(ranges,tasks){
     <div class="sec-head"><div class="sec-title">发布任务 <span class="hint">选类型 · 设 DDL · 定同步范围</span></div><span class="tag green">发布后同步到学生待办</span></div>
     <div class="pub-form">
       <div class="grid g2"><div class="field"><label>任务类型 <em>*</em></label><select id="pubType">${PUB_TYPES.map(([k,lb])=>`<option value="${k}" ${k===eventModule?'selected':''}>${lb}</option>`).join('')}</select></div>
-        <div class="field"><label>任务标题 <em>*</em></label><input id="pubTitle" placeholder="如 AMC10 考前须知确认"></div></div>
-      <div class="grid g2"><div class="field"><label>DDL 截止日期 <em>*</em></label><input type="date" id="pubDue" value="${shiftDateStr(today(),3)}"></div>
-        <div class="field"><label>任务说明</label><input id="pubNote" placeholder="具体要做什么"></div></div>
+        <div class="field"><label>DDL 截止日期 <em>*</em></label><input type="date" id="pubDue" value="${shiftDateStr(today(),3)}"></div></div>
+      <div class="field"><label>任务标题 <em>*</em></label><input class="form-input" id="pubTitle" placeholder="如 AMC10 考前须知确认 · 建议写清节点与动作"></div>
+      <div class="field"><label>任务说明</label><textarea class="form-input" id="pubNote" rows="2" placeholder="具体要做什么、验收标准（支持换行）"></textarea></div>
       <div class="pub-scope">
         <label class="field-label">同步范围 <em>*</em></label>
         <div class="pub-scope-opts">${PUB_SCOPES.map(([k,lb])=>`<label class="pub-scope-opt"><input type="radio" name="pubScope" value="${k}" ${k==='all'?'checked':''}><span>${lb}</span></label>`).join('')}</div>
@@ -2832,9 +2844,9 @@ function openPubEditor(pubId){
   if(!cur)return;
   openModal('编辑发布任务 · '+cur.title,`<div class="dm-form">
     <div class="grid g2"><div class="field"><label>任务类型</label><select id="pubType">${PUB_TYPES.map(([k,lb])=>`<option value="${k}" ${k===cur.type?'selected':''}>${lb}</option>`).join('')}</select></div>
-      <div class="field"><label>任务标题</label><input id="pubTitle" value="${saEsc(cur.title)}"></div></div>
-    <div class="grid g2"><div class="field"><label>DDL 截止日期</label><input type="date" id="pubDue" value="${cur.due}"></div>
-      <div class="field"><label>任务说明</label><input id="pubNote" value="${saEsc(cur.note||'')}"></div></div>
+      <div class="field"><label>DDL 截止日期</label><input type="date" id="pubDue" value="${cur.due}"></div></div>
+    <div class="field"><label>任务标题</label><input class="form-input" id="pubTitle" value="${saEsc(cur.title)}"></div>
+    <div class="field"><label>任务说明</label><textarea class="form-input" id="pubNote" rows="3">${saEsc(cur.note||'')}</textarea></div>
     <div class="dm-hint">原同步范围：${PUB_SCOPE_LABEL[cur.scope]||cur.scope}${cur.scopeValue?' · '+saEsc(Array.isArray(cur.scopeValue)?cur.scopeValue.join('、'):cur.scopeValue):''}。如需修改范围，请在页面表单重新发布一条。</div>
   </div>`,[{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'保存修改',cls:'btn-primary',fn:()=>publishTask(pubId)}],{wide:true});
 }
