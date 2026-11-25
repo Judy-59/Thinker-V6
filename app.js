@@ -352,6 +352,20 @@ function starBadge(n){
 function trend(mock){ if(!mock)return ''; const diff=mock.score-(mock.last??mock.score); if(diff>0)return `<span class="trend-up">↑${diff}</span>`; if(diff<0)return `<span class="trend-dn">↓${Math.abs(diff)}</span>`; return '<span style="color:var(--ink3)">—</span>'; }
 
 /* ---------- 示例数据 ---------- */
+/* 赛事解读默认话术：按类型分组，用户可继续新增类型与话术 */
+function defaultCompScripts(c){
+  const p=String(c.program||'');
+  const lab=/AMC|AIME|数学/i.test(p)?'数学':(/CTB|BPA|Johnlocke/i.test(p)?'项目':'综合');
+  const SC=[
+    ['报名邀约','邀约报名 · 首次触达',`${p} ${lab}赛报名已开启，今年赛程节点我已单独整理好发您。孩子目前的基础很适合这条线，建议先把报名和材料准备锁定，后面我按节点提醒您。`],
+    ['报名邀约','家长犹豫 · 价值说明',`理解您想再看看。这条线主要锻炼的是${lab}思维与限时解题，和校内是互补；历年获奖对申请也有帮助。先占住报名名额，成本很低，后面冲不动随时可调整节奏。`],
+    ['考前提醒','考前 7 天 · 物品与状态',`${p} 考试临近，提醒三件事：1）准考证提前打印并核对信息；2）确认考场路线与时间，提前 30 分钟到场；3）保证睡眠，按平时节奏复习即可。有任何情况随时找我。`],
+    ['出分沟通','出分祝贺 · 下一步规划',`${p} 成绩出来了，孩子这次表现不错！我这边做了逐题归因，接下来建议按薄弱模块安排 3-4 次专项训练，把优势稳住、短板补上。方便的话我们约个时间过一下下一阶段计划。`],
+    ['免责留痕','节点通知 · 未回应留痕',`您好，${p} 的【节点】已到，我已于今日通过企微/电话同步（如未接通已留言）。如孩子时间安排有变，请随时告知，我这边同步调整跟进节奏。`]
+  ];
+  return SC.map((x,i)=>({id:'SC'+(i+1),type:x[0],title:x[1],content:x[2]}));
+}
+
 function seedData(){
   const TODAY=new Date();
   const d=n=>{ const x=new Date(TODAY); x.setDate(x.getDate()+n); return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`; };
@@ -460,26 +474,36 @@ function seedData(){
 
   const competitions=[
     { id:'C1', name:'AMC10 2026 秋季赛', program:'AMC10', l1:'考培类竞赛', l2:'数学竞赛', examDate:d(46), color:'#5b57e8', status:'on',
+      website:'https://www.maa.org/math-competitions/amc-10-12',
+      rules:'参赛对象：10 年级及以下，年龄不超过 19.5 岁；考试时间 75 分钟，共 25 道选择题；答对 6 分、答错 0 分、不答 1.5 分，满分 150 分。成绩优异者晋级 AIME。严禁使用计算器与任何电子设备。',
       scoreLines:[{year:'2025',line:'Honor Roll(前1%) 25 分 · 前5% 22 分 · 晋级 AIME 18 分'},{year:'2024',line:'Honor Roll 24 分 · 晋级 AIME 17 分'}],
       nodes:[{n:'报名截止',date:d(-20),done:true},{n:'基础班开课',date:d(-14),done:true},{n:'第一次模考',date:d(-5),done:true},{n:'考前冲刺',date:d(7),done:false},{n:'正式考试',date:d(46),done:false},{n:'出分',date:d(60),done:false}],
       tasks:[{id:'T1',title:'考纲必考模块清单',desc:'按真题频次列出高频模块+学生薄弱3项',due:d(9),node:'考前冲刺',type:'一次性'},
              {id:'T2',title:'每周错题归因更新',desc:'更新具体错题与所属知识点，写到两层',due:d(-2),node:'日常跟进',type:'每周重复'},
              {id:'T3',title:'考前心态沟通',desc:'1次沟通：最怕哪部分/最没底的是什么',due:d(10),node:'考前冲刺',type:'一次性'}] },
     { id:'C2', name:'CTB 2026 全国站', program:'CTB', l1:'项目类竞赛', l2:'综合类竞赛', examDate:d(75), color:'#2fa37a', status:'on',
+      website:'https://www.cbcommunity.org/ctb',
+      rules:'团队制项目，每队 3-4 人；需完成选题、调研、方案落地与全国站答辩。按选题提交→开题答辩→中期材料→全国站提交→答辩展示的节点推进，逾期材料不计入评审。',
       scoreLines:[],
       nodes:[{n:'选题提交',date:d(-18),done:true},{n:'开题答辩',date:d(-6),done:true},{n:'中期材料提交',date:d(10),done:false},{n:'全国站提交',date:d(60),done:false},{n:'答辩展示',date:d(75),done:false}],
       tasks:[{id:'T5',title:'中期材料压缩到最小单元',desc:'确认剩余课时内容分配并形成书面说明',due:d(8),node:'中期材料提交',type:'一次性'},
              {id:'T6',title:'调研问卷数据清洗',desc:'补齐欠交的数据清洗作业',due:d(4),node:'日常跟进',type:'每周重复'}] },
     { id:'C3', name:'AMC12 2026 秋季赛', program:'AMC12', l1:'考培类竞赛', l2:'数学竞赛', examDate:d(38), color:'#e8a33d', status:'on',
+      website:'https://www.maa.org/math-competitions/amc-10-12',
+      rules:'参赛对象：12 年级及以下，年龄不超过 19.5 岁；75 分钟 25 道选择题，答对 6 分、不答 1.5 分，满分 150 分；高分晋级 AIME。',
       scoreLines:[{year:'2025',line:'Honor Roll 23 分 · 晋级 AIME 19 分'},{year:'2024',line:'Honor Roll 22 分 · 晋级 AIME 18 分'}],
       nodes:[{n:'报名截止',date:d(-25),done:true},{n:'入学基线测',date:d(-15),done:true},{n:'第二次模考',date:d(-6),done:true},{n:'正式考试',date:d(38),done:false},{n:'出分',date:d(52),done:false}],
       tasks:[{id:'T8',title:'连续缺勤补课方案',desc:'电话+企微确认原因，24h内出方案',due:d(1),node:'日常跟进',type:'一次性'},
              {id:'T9',title:'模考下滑三方沟通',desc:'前端+老师+学管48h内出调整方案',due:d(3),node:'第二次模考',type:'一次性'}] },
     { id:'C4', name:'BPA 2026 商业挑战赛', program:'BPA', l1:'项目类竞赛', l2:'商业竞赛', examDate:d(95), color:'#3b82c4', status:'on',
+      website:'https://www.bpa.org/',
+      rules:'团队制商业挑战赛，按组队确认→案例初稿→区域赛节点推进；提交材料需原创，答辩限时，评委按商业分析、创意与表达综合评分。',
       scoreLines:[],
       nodes:[{n:'组队确认',date:d(-10),done:true},{n:'案例初稿',date:d(14),done:false},{n:'区域赛',date:d(95),done:false}],
       tasks:[{id:'T10',title:'案例陈述 PPT 初稿',desc:'3 页内完成问题定义与解决方案',due:d(6),node:'案例初稿',type:'一次性'}] },
     { id:'C5', name:'2025 AMC10 春季赛（已结束）', program:'AMC10', l1:'考培类竞赛', l2:'数学竞赛', examDate:d(-120), color:'#9099a8', status:'off',
+      website:'https://www.maa.org/math-competitions/amc-10-12',
+      rules:'参赛对象：10 年级及以下；75 分钟 25 道选择题，满分 150 分，高分晋级 AIME。',
       scoreLines:[{year:'2025',line:'Honor Roll 25 分 · 晋级 AIME 18 分'}],
       nodes:[{n:'正式考试',date:d(-120),done:true},{n:'出分',date:d(-100),done:true}], tasks:[] }
   ];
@@ -709,6 +733,13 @@ let dashCat='all', dashQ='', remRange=7, remQ='';
 let ratingQ='', reportQ='';   // V4-2 星级评定 / 报告中心：项目·学管·学生 搜索词
 let compFilter='on', compQ='', evRemQ='', evRange=7, activeComp=null, taskRange=7;
 let eventModule='race'; // race | dynamic | promo | basic
+let eventView='decode', scriptType='', scriptQ='';  // 赛事与任务顶层：赛事解读 / 任务发布
+/* 任务发布：四大类型 → 归属模块；同步范围 → 目标学生 */
+const PUB_TYPES=[['race','赛事任务'],['basic','基础服务'],['dynamic','动态管理任务'],['renew','续费跟进']];
+const PUB_SCOPES=[['all','全部学生'],['program','项目'],['class','班级'],['student','指定学生']];
+const PUB_SCOPE_LABEL={all:'全部学生',program:'项目',class:'班级',student:'指定学生'};
+/* 任务发布记录：{id,type,title,note,due,scope,scopeValue,sids,createdAt} —— 发布后按范围展开到学生待办 */
+/* 续费跟进不在九类标准任务内，独立成模块，避免污染既有统计口径 */
 
 function load(){
   let data;
@@ -727,7 +758,12 @@ function load(){
     rules:(data.ruleConfig?.rules||def.rules)
   };
   data.taxonomy={...tax,...(data.taxonomy||{})};
-  (data.competitions||[]).forEach(c=>{ if(!c.status)c.status='on'; c.scoreLines=c.scoreLines||[]; });
+  (data.competitions||[]).forEach(c=>{
+    if(!c.status)c.status='on'; c.scoreLines=c.scoreLines||[];
+    /* 赛事解读：官网网址 / 规则 / 话术（可多类型，各自多条） */
+    c.website=c.website||''; c.rules=c.rules||'';
+    if(!Array.isArray(c.scripts))c.scripts=defaultCompScripts(c);
+  });
   (data.students||[]).forEach((s,i)=>{ s.tags=s.tags||[]; s.nextHomework=s.nextHomework||''; s.homeworkFiles=s.homeworkFiles||[]; s.history=s.history||[]; s.course=s.course||{total:0,done:0}; if(s.accuracy==null)delete s.accuracy;
     if(!s.scores) s.scores=makeScores(s,i); // 学生档案成绩表：老数据自动补齐
     s.className=s.className||classNameOf(s,i);
@@ -769,6 +805,8 @@ function load(){
   }
   const dm=defaultTaskModules();
   data.taskModules={...dm,...(data.taskModules||{}),dynamic:{...dm.dynamic,...(data.taskModules?.dynamic||{})}};
+  /* 任务发布：独立记录，老数据补空 */
+  if(!Array.isArray(data.publishedTasks))data.publishedTasks=[];
   /* V6：评级通知 / 降星审批工单 / 任务完成日（老数据迁移补齐） */
   if(!Array.isArray(data.ratingNotices)) data.ratingNotices=[];
   if(!Array.isArray(data.demotions)) data.demotions=[];
@@ -826,11 +864,21 @@ function nextNodeText(s){
 }
 function noStudents(msg='当前筛选下暂无学生',colspan=9){ return `<tr><td colspan="${colspan}" style="text-align:center;color:var(--ink3);padding:30px">${msg}</td></tr>`; }
 function followUpItems(){
-  return (state.followUps||[]).filter(f=>!f.done).map(f=>{
+  const out=(state.followUps||[]).filter(f=>!f.done).map(f=>{
     const s=state.students.find(x=>x.id===f.sid), c=compById(f.compId);
     /* 自定义标题（如「AMC10 模考节点」）用于展示，标准 type 仍用于归类统计 */
     return s?{...f,s,c,title:f.title||f.type,label:f.title||f.type,date:f.date,kind:f.type,type:f.type}:null;
   }).filter(Boolean);
+  /* 任务发布：按学生展开为待办，完成状态走 taskProgress；用于总览跟进任务与近期任务 */
+  (state.publishedTasks||[]).forEach(p=>{
+    (p.sids||[]).forEach(sid=>{
+      if(taskStatus(p.id,sid)==='done')return;
+      const s=state.students.find(x=>x.id===sid); if(!s)return;
+      out.push({id:p.id,pubId:p.id,sid,type:p.type,kind:p.type,title:p.title,label:p.title,
+        note:p.note,date:p.due,s,c:null,done:false,published:true});
+    });
+  });
+  return out;
 }
 function followTypeTag(t){
   const m=FOLLOW_MODULE[t]||'basic', idx=Math.max(0,FOLLOW_TYPES.indexOf(t));
@@ -1632,13 +1680,17 @@ function buildDashboardReminders(ss){
 function followUpRow(x,showComp){
   const du=daysUntil(x.date), od=du<0;
   const customTitle=x.title&&x.title!==x.type?`<span class="fu-custom-title" title="${saEsc(x.title)}">${saEsc(trim2(x.title,26))}</span>`:'';
+  const tag=x.published?`<span class="fu-tag fu-pub">${pubTypeLabel(x.type)}</span>`:followTypeTag(x.type);
+  const doneBtn=x.published
+    ?`<button class="fu-done" data-pubdone="${saEsc(x.pubId)}|${x.s.id}" title="标记完成">✓</button>`
+    :`<button class="fu-done" data-fudone="${x.id}" title="标记完成">✓</button>`;
+  const editBtn=x.published?'':`<button class="ev2-ico fu-edit" data-editfollow="${x.id}" title="编辑待办">✎</button>`;
   return `<div class="node-row fu-row" data-stu="${x.s.id}">
     <div class="node-ic ${od?'ic-red':'ic-brand'}"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
-    <div class="fu-main"><div class="node-t"><span class="fu-name">${x.s.name}</span> ${followTypeTag(x.type)}${customTitle}</div>
+    <div class="fu-main"><div class="node-t"><span class="fu-name">${x.s.name}</span> ${tag}${customTitle}</div>
       <div class="node-m">${showComp&&x.c?x.c.name+' · ':''}${x.s.program} · ${fmtDate(x.date)}</div></div>
     <div class="node-time ${od?'od':''}">${od?'逾期 '+Math.abs(du)+' 天':du===0?'今天':'剩 '+du+' 天'}</div>
-    <button class="ev2-ico fu-edit" data-editfollow="${x.id}" title="编辑待办">✎</button>
-    <button class="fu-done" data-fudone="${x.id}" title="标记完成">✓</button>
+    ${editBtn}${doneBtn}
   </div>`;
 }
 function dashRemindHTML(ss){
@@ -1993,7 +2045,16 @@ function allModuleTasks(){
     out.push(mkTask(t.id,'race',t.title,t.desc||t.node,t.due,assign,null,c));
   }));
 /* V9：9 类标准任务按 FOLLOW_MODULE 分派到赛事 / 动态管理 / 基础服务 */
+  const pubSeen=new Set();
   followUpItems().forEach(f=>{
+    if(f.published){
+      /* 任务发布：按 pubId 聚合成一条任务（总人数 / 完成 / 未完成） */
+      if(pubSeen.has(f.pubId))return; pubSeen.add(f.pubId);
+      const p=(state.publishedTasks||[]).find(x=>x.id===f.pubId); if(!p)return;
+      const assign=(p.sids||[]).map(sid=>state.students.find(s=>s.id===sid)).filter(Boolean);
+      out.push(mkTask(p.id,p.type==='race'?'race':p.type==='basic'?'basic':p.type==='dynamic'?'dynamic':'renew',p.title,p.note,p.due,assign,null,null));
+      return;
+    }
     /* 标题保持「标准类型 · 学生」前缀，确保 followKindOf / 聚合统计口径不被自定义标题破坏 */
     out.push(mkTask(f.id,FOLLOW_MODULE[f.type]||'basic',f.type+' · '+f.s.name,f.note,f.date,[f.s],null,f.c));
   });
@@ -2056,16 +2117,141 @@ function evRemindHTML(list){
 }
 function renderEvents(){
   const ranges=[[1,'近1天'],[7,'近7天'],[30,'近30天'],[9999,'全部']];
-  const tabs=[['race','赛事任务'],['dynamic','学习动态管理任务'],['promo','促签任务'],['basic','基础服务']];
   const tasks=allModuleTasks();
   const recent=tasks.filter(t=>taskRange>=9999||daysUntil(t.due)<=taskRange).sort((a,b)=>daysUntil(a.due)-daysUntil(b.due));
   const un=unfinishedRows(tasks);
   return `
   <div class="page-head"><div class="page-title">赛事与任务</div>
     <div class="page-desc"><button class="btn btn-primary btn-sm" id="btnCreateTodo">+ 创建待办</button></div></div>
-  <div class="mod-tabs" id="moduleTabs">${tabs.map(([k,lb])=>`<button class="${eventModule===k?'active':''}" data-module="${k}">${lb}<span>${tasks.filter(t=>t.module===k).length}</span></button>`).join('')}</div>
-  ${eventModule==='race'?renderRaceModule(ranges):eventModule==='dynamic'?renderDynamicModule(tasks,ranges):eventModule==='basic'?renderBasicModule(tasks,ranges):renderPromoModule(tasks)}
+  <div class="seg view-seg" id="eventViewTabs">
+    <button data-eview="decode" class="${eventView==='decode'?'active':''}">赛事解读</button>
+    <button data-eview="publish" class="${eventView==='publish'?'active':''}">任务发布</button>
+  </div>
+  ${eventView==='decode'?renderDecodeModule():renderPublishModule(ranges,tasks)}
   ${renderRecentSection(ranges,tasks,recent,un)}`;
+}
+
+/* ============ 顶层视图一：赛事解读（节点时间线 + 官网 + 规则 + 话术） ============ */
+function renderDecodeModule(){
+  const vcs=visibleComps();
+  if(!activeComp||!compById(activeComp)) activeComp=vcs[0]?.id||(state.competitions||[])[0]?.id;
+  const comp=compById(activeComp);
+  if(!comp) return `<div class="card ev2-card" style="padding:30px;text-align:center;margin-top:14px">
+    <div style="color:var(--ink3);font-size:13px;margin-bottom:14px">还没有赛事，先新建一个开始整理解读资料</div>
+    <button class="btn btn-primary" id="btnAddComp">+ 新建赛事</button></div>`;
+  const ci=compCat(comp);
+  /* 节点时间线（沿用赛事节点展示） */
+  const nodeHTML=comp.nodes.map((n,i)=>{
+    const done=n.done, cur=!done&&(i===0||comp.nodes[i-1].done), over=!done&&isPast(n.date), du=daysUntil(n.date);
+    const dateTxt=`${n.date.slice(5).replace('-','/')}${du<0?' · 逾期'+Math.abs(du)+'天':du===0?' · 今天':' · 剩'+du+'天'}`;
+    return `<div class="ev2-node ${done?'done':cur?'cur':over?'over':''}">
+      <div class="ev2-node-dot">${done?'<svg viewBox="0 0 24 24"><path d="M5 13l5 5L19 7"/></svg>':''}</div>
+      <div class="ev2-node-body"><div class="ev2-node-line"><span class="ev2-node-name">${n.n}${cur?'<span class="ev2-now">当前</span>':''}</span><span class="ev2-node-date${over?' od':''}">${dateTxt}</span></div></div>
+    </div>`;
+  }).join('')||'<div class="ev2-empty">暂无节点，点右上「+ 节点」添加</div>';
+  /* 话术：按类型分组 */
+  const scripts=comp.scripts||[];
+  const types=[...new Set(scripts.map(s=>s.type).filter(Boolean))];
+  if(!scriptType||!types.includes(scriptType)) scriptType=types[0]||'';
+  const curScripts=scripts.filter(s=>(!scriptType||s.type===scriptType)&&(!scriptQ||(s.title+s.content).toLowerCase().includes(scriptQ.toLowerCase())));
+  const scriptHTML=curScripts.map(s=>`<div class="scr-card">
+    <div class="scr-head"><b>${saEsc(s.title)}</b><span class="scr-tools"><button class="ev2-ico" data-editscript="${s.id}" title="编辑">✎</button><button class="ev2-ico danger" data-delscript="${s.id}" title="删除">✕</button></span></div>
+    <p>${saEsc(s.content)}</p></div>`).join('')||'<div class="ev2-empty">该类型下暂无话术，点「+ 新增话术」添加</div>';
+  const typeChips=types.map(t=>`<button class="scr-type ${scriptType===t?'active':''}" data-scripttype="${saEsc(t)}">${saEsc(t)}<span>${scripts.filter(s=>s.type===t).length}</span></button>`).join('');
+  const compChips=vcs.map(c=>`<div class="ev-card ${c.id===activeComp?'active':''}" data-comp="${c.id}">
+    <div class="ev2-chip-top"><span class="ev2-chip-name">${c.name}</span>${c.status==='off'?'<span class="ev2-off">未上架</span>':''}</div>
+    <div class="ev2-chip-sub"><span class="tag sm ${compCat(c).cat==='project'?'green':'blue'}">${compCat(c).l2}</span><span>${(c.scripts||[]).length} 条话术</span></div>
+    <div class="ev2-chip-ops"><button data-togglecomp="${c.id}">${c.status==='off'?'上架':'下架'}</button><button data-delcomp="${c.id}">删除</button></div>
+  </div>`).join('')||'<div class="ev2-empty">无匹配赛事</div>';
+
+  return `
+  <div class="card ev2-picker" style="margin-top:14px">
+    <div class="ev2-picker-bar">
+      <div class="seg mini" id="compFilters">${[['on','已上架'],['off','已下架'],['all','全部']].map(([k,lb])=>`<button data-cf="${k}" class="${compFilter===k?'active':''}">${lb}</button>`).join('')}</div>
+      <input id="compSearch" class="mini-input" value="${compQ.replace(/"/g,'&quot;')}" placeholder="搜索赛事 / 竞赛线">
+      <span class="ev2-count">${vcs.length} 项赛事</span>
+      <span class="ev2-picker-actions"><button class="btn btn-ghost btn-sm" id="btnScoreLine">往年分数线</button><button class="btn btn-primary btn-sm" id="btnAddComp">+ 新建赛事</button></span>
+    </div>
+    <div class="ev2-chips">${compChips}</div>
+  </div>
+  <div class="ev2-workbench" style="margin-top:14px">
+    <div class="ev2-wb-head"><div class="ev2-wb-title"><span class="ev2-wb-name">${comp.name}</span><span class="tag ${ci.cat==='project'?'green':'blue'}">${ci.l1} / ${ci.l2}</span>${comp.status==='off'?'<span class="ev2-off">未上架</span>':''}</div>
+      <span class="ev2-picker-actions"><button class="btn btn-ghost btn-sm" id="btnCompInfo">编辑官网与规则</button><button class="btn btn-ghost btn-sm" id="btnAddNode">+ 节点</button></span></div>
+    <div class="grid g2 ev2-cols">
+      <div class="ev2-panel"><div class="sec-head"><div class="sec-title">节点时间线</div><span class="tag soft">${comp.nodes.length} 个节点</span></div><div class="ev2-timeline">${nodeHTML}</div></div>
+      <div class="ev2-panel decode-info">
+        <div class="info-row"><span class="info-k">官网网址</span>${comp.website?`<a class="info-v link" href="${saEsc(comp.website)}" target="_blank" rel="noopener">${saEsc(comp.website)}</a>`:'<span class="info-v muted">未填写，点右上编辑</span>'}</div>
+        <div class="info-row"><span class="info-k">赛事规则</span><div class="info-v rules">${comp.rules?saEsc(comp.rules):'<span class="muted">未填写，点右上编辑</span>'}</div></div>
+      </div>
+    </div>
+  </div>
+  <div class="card ev2-card" style="margin-top:14px">
+    <div class="sec-head"><div class="sec-title">沟通话术 <span class="hint">按类型管理，可持续新增</span></div>
+      <span class="ev2-panel-actions"><span class="tag amber">${scripts.length} 条</span><button class="btn btn-ghost btn-sm" id="btnAddScriptType">+ 新增类型</button><button class="btn btn-primary btn-sm" id="btnAddScript">+ 新增话术</button></span></div>
+    <div class="scr-types" id="scriptTypes">${typeChips||'<span class="muted" style="font-size:12px">暂无话术类型，点「+ 新增话术」创建</span>'}</div>
+    <input id="scriptSearch" class="mini-input" value="${scriptQ.replace(/"/g,'&quot;')}" placeholder="搜话术标题 / 内容" style="margin:10px 0">
+    <div class="scr-grid">${scriptHTML}</div>
+  </div>`;
+}
+
+/* ============ 顶层视图二：任务发布 ============ */
+function renderPublishModule(ranges,tasks){
+  const tabs=[['race','赛事任务'],['basic','基础服务'],['dynamic','动态管理任务'],['renew','续费跟进']];
+  /* 发布表单区 */
+  const progs=[...new Set((state.students||[]).map(s=>s.program).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
+  const classes=[...new Set((state.students||[]).map(s=>s.className).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
+  const pubs=(state.publishedTasks||[]);
+  const pubRows=pubs.slice(0,20).map(p=>{
+    const cnt=p.sids.length, done=p.sids.filter(sid=>taskStatus(p.id,sid)==='done').length;
+    const over=daysUntil(p.due)<0&&done<cnt;
+    return `<tr>
+      <td><b>${saEsc(p.title)}</b><div class="ev2-sub">${saEsc(p.note||'—')}</div></td>
+      <td><span class="tag sm ${pubTypeTone(p.type)}">${pubTypeLabel(p.type)}</span></td>
+      <td class="${over?'due-soon':''}">${fmtDate(p.due)}${over?' · 逾期':''}</td>
+      <td>${PUB_SCOPE_LABEL[p.scope]||p.scope}${p.scopeValue?' · '+saEsc(p.scopeValue):''}</td>
+      <td>${rateBar(cnt?Math.round(done/cnt*100):0)} <span style="font-size:11px;color:var(--ink3)">${done}/${cnt}</span></td>
+      <td class="im-ops"><button class="btn btn-ghost btn-sm" data-viewtaskstu="${saEsc(p.id)}" data-viewtitle="${saEsc(p.title)}">名单</button>
+        <button class="ev2-ico" data-editpub="${saEsc(p.id)}" title="编辑">✎</button><button class="ev2-ico danger" data-delpub="${saEsc(p.id)}" title="删除">✕</button></td></tr>`;
+  }).join('')||'<tr><td colspan="6" class="im-empty">还没有发布任务，用上方表单创建第一条</td></tr>';
+
+  /* 各类型配置区：复用原模块内容（赛事任务沿用赛事配置入口等） */
+  const subTabs=`<div class="mod-tabs sub-mod-tabs" id="moduleTabs">${tabs.map(([k,lb])=>`<button class="${eventModule===k?'active':''}" data-module="${k}">${lb}${k==='renew'?'':`<span>${tasks.filter(t=>t.module===k).length}</span>`}</button>`).join('')}</div>`;
+  const subContent=eventModule==='race'?renderRaceModule(ranges):eventModule==='dynamic'?renderDynamicModule(tasks,ranges):eventModule==='basic'?renderBasicModule(tasks,ranges):renderPromoModule(tasks);
+  /* 续费跟进 tab 复用促签规则配置区（同一套配置），标题按续费跟进口径呈现 */
+
+  return `
+  <div class="card ev2-card" style="margin-top:14px">
+    <div class="sec-head"><div class="sec-title">发布任务 <span class="hint">选类型 · 设 DDL · 定同步范围</span></div><span class="tag green">发布后同步到学生待办</span></div>
+    <div class="pub-form">
+      <div class="grid g2"><div class="field"><label>任务类型 <em>*</em></label><select id="pubType">${PUB_TYPES.map(([k,lb])=>`<option value="${k}" ${k===eventModule?'selected':''}>${lb}</option>`).join('')}</select></div>
+        <div class="field"><label>任务标题 <em>*</em></label><input id="pubTitle" placeholder="如 AMC10 考前须知确认"></div></div>
+      <div class="grid g2"><div class="field"><label>DDL 截止日期 <em>*</em></label><input type="date" id="pubDue" value="${shiftDateStr(today(),3)}"></div>
+        <div class="field"><label>任务说明</label><input id="pubNote" placeholder="具体要做什么"></div></div>
+      <div class="pub-scope">
+        <label class="field-label">同步范围 <em>*</em></label>
+        <div class="pub-scope-opts">${PUB_SCOPES.map(([k,lb])=>`<label class="pub-scope-opt"><input type="radio" name="pubScope" value="${k}" ${k==='all'?'checked':''}><span>${lb}</span></label>`).join('')}</div>
+        <div class="pub-scope-vals">
+          <select id="pubProgram" class="pub-val" style="display:none"><option value="">选择项目</option>${progs.map(p=>`<option>${saEsc(p)}</option>`).join('')}</select>
+          <select id="pubClass" class="pub-val" style="display:none"><option value="">选择班级</option>${classes.map(c=>`<option>${saEsc(c)}</option>`).join('')}</select>
+          <div id="pubStudents" class="pub-val pub-stu-list" style="display:none">${(state.students||[]).map(s=>`<label><input type="checkbox" value="${s.id}"> ${saEsc(s.name)} · ${saEsc(s.program)}</label>`).join('')}</div>
+        </div>
+      </div>
+      <div class="pub-actions"><button class="btn btn-primary" id="btnPublish">发布任务</button><span class="pub-hint" id="pubScopeHint">将同步给全部学生</span></div>
+    </div>
+  </div>
+  <div class="card ev2-card" style="margin-top:14px">
+    <div class="sec-head"><div class="sec-title">已发布任务 <span class="hint">按 DDL 紧迫度查看与跟进</span></div><span class="tag amber">${pubs.length} 条</span></div>
+    <div class="im-table-wrap"><table class="tbl"><thead><tr><th>任务</th><th>类型</th><th>DDL</th><th>同步范围</th><th>完成进度</th><th>操作</th></tr></thead><tbody>${pubRows}</tbody></table></div>
+  </div>
+  ${subTabs}
+  ${subContent}`;
+}
+function pubTypeLabel(k){ return (PUB_TYPES.find(x=>x[0]===k)||[])[1]||k; }
+function pubTypeTone(k){ return {race:'blue',basic:'green',dynamic:'amber',renew:'purple'}[k]||'soft'; }
+function renderRenewPlaceholder(){
+  return `<div class="card ev2-card" style="margin-top:14px;padding:24px;text-align:center">
+    <div style="font-size:13px;color:var(--ink2);margin-bottom:10px">续费跟进任务请通过上方「发布任务」创建，类型选择「续费跟进」。</div>
+    <div style="font-size:12px;color:var(--ink3)">发布后可在此按 DDL 跟踪进度、查看名单与标记完成。</div></div>`;
 }
 
 /* 模块一：赛事任务（赛事选择器 + 时间线 + 任务配置 + 完成统计 + 跟进任务） */
@@ -2513,6 +2699,124 @@ function openFiles(sid){
 }
 function dataPlaceholder(name){ return 'data:image/svg+xml;utf8,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="180"><rect width="300" height="180" fill="#eef7f2"/><text x="150" y="95" font-size="14" fill="#5c8f7d" text-anchor="middle">${name}</text></svg>`); }
 
+/* ============ 赛事解读：官网 / 规则 / 话术 编辑 ============ */
+function openCompInfo(){
+  const c=compById(activeComp); if(!c)return;
+  openModal('赛事资料 · '+c.name,`<div class="dm-form">
+    <div class="field"><label>官网网址</label><input id="ciWebsite" value="${saEsc(c.website||'')}" placeholder="https://..."></div>
+    <div class="field"><label>赛事规则</label><textarea id="ciRules" class="dm-textarea" rows="8" placeholder="参赛对象、考试形式、评分规则、晋级规则等">${saEsc(c.rules||'')}</textarea></div>
+    <div class="dm-hint">官网网址在赛事解读页可直接点击打开；规则以纯文本保存，换行会被保留。</div>
+  </div>`,[{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'保存',cls:'btn-primary',fn:()=>{
+    c.website=$('#ciWebsite').value.trim(); c.rules=$('#ciRules').value.trim();
+    save();closeModal();$('#content').innerHTML=renderEvents();bindPage();toast('赛事资料已保存');
+  }}],{wide:true});
+}
+function openScriptEditor(scriptId){
+  const c=compById(activeComp); if(!c)return;
+  c.scripts=c.scripts||[];
+  const s=scriptId?c.scripts.find(x=>x.id===scriptId):null;
+  const types=[...new Set([...c.scripts.map(x=>x.type),'报名邀约','考前提醒','出分沟通','续费引导','家长答疑'].filter(Boolean))];
+  openModal(s?'编辑话术':'新增话术',`<div class="dm-form">
+    <div class="grid g2"><div class="field"><label>话术类型 <em>*</em></label><input id="scType" list="scTypeList" value="${saEsc(s?.type||scriptType||'')}" placeholder="选择或输入新类型"><datalist id="scTypeList">${types.map(t=>`<option value="${saEsc(t)}">`).join('')}</datalist></div>
+      <div class="field"><label>话术标题 <em>*</em></label><input id="scTitle" value="${saEsc(s?.title||'')}" placeholder="如 考前7天提醒"></div></div>
+    <div class="field"><label>话术内容 <em>*</em></label><textarea id="scContent" class="dm-textarea" rows="7" placeholder="可直接复制发送给家长/学生的完整话术">${saEsc(s?.content||'')}</textarea></div>
+    <div class="dm-hint">类型可输入新名称，保存后会自动出现在类型筛选栏，实现「不断新增不同类型的话术」。</div>
+  </div>`,[{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'保存',cls:'btn-primary',fn:()=>{
+    const type=$('#scType').value.trim(), title=$('#scTitle').value.trim(), content=$('#scContent').value.trim();
+    if(!type||!title||!content){toast('请填写类型、标题与内容');return;}
+    if(s){Object.assign(s,{type,title,content});}else{c.scripts.push({id:'SC'+Date.now(),type,title,content});}
+    scriptType=type; scriptQ=''; save();closeModal();$('#content').innerHTML=renderEvents();bindPage();toast(s?'话术已更新':'话术已新增');
+  }}],{wide:true});
+}
+function delScript(scriptId){
+  const c=compById(activeComp); if(!c)return;
+  const s=(c.scripts||[]).find(x=>x.id===scriptId); if(!s)return;
+  openModal('删除话术',`<div style="font-size:13px;color:var(--ink2)">确认删除「${saEsc(s.title)}」？此操作不可撤销。</div>`,
+  [{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'确认删除',cls:'btn-primary',fn:()=>{
+    c.scripts=c.scripts.filter(x=>x.id!==scriptId);save();closeModal();$('#content').innerHTML=renderEvents();bindPage();toast('话术已删除');
+  }}]);
+}
+function openScriptType(){
+  const c=compById(activeComp); if(!c)return;
+  openModal('新增话术类型',`<div class="dm-form">
+    <div class="dm-hint" style="margin-bottom:4px">输入一个新类型名称，随后即可为该类型添加话术。</div>
+    <div class="field"><label>类型名称 <em>*</em></label><input id="scNewType" placeholder="如 竞赛说明 / 试听转化 / 续费引导"></div>
+  </div>`,[{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'下一步：新增话术',cls:'btn-primary',fn:()=>{
+    const t=$('#scNewType').value.trim(); if(!t){toast('请输入类型名称');return;}
+    scriptType=t;closeModal();openScriptEditor(null);
+  }}]);
+}
+
+/* ============ 任务发布：发布 / 编辑 / 删除 ============ */
+function pubTargets(scope,scopeValue){
+  const ss=state.students||[];
+  if(scope==='all')return ss;
+  if(scope==='program')return ss.filter(s=>s.program===scopeValue);
+  if(scope==='class')return ss.filter(s=>s.className===scopeValue);
+  if(scope==='student')return ss.filter(s=>(scopeValue||[]).includes(s.id));
+  return ss;
+}
+function refreshPubScope(){
+  const scope=$('input[name="pubScope"]:checked')?.value||'all';
+  const map={program:'#pubProgram',class:'#pubClass',student:'#pubStudents'};
+  Object.entries(map).forEach(([k,sel])=>{const el=$(sel);if(el)el.style.display=(scope===k?'':'none');});
+  const hint=$('#pubScopeHint');
+  if(hint){
+    let n=0,desc=PUB_SCOPE_LABEL[scope];
+    if(scope==='program'){const v=$('#pubProgram')?.value;n=pubTargets('program',v).length;desc=v?`项目「${v}」`:'选择项目';}
+    else if(scope==='class'){const v=$('#pubClass')?.value;n=pubTargets('class',v).length;desc=v?`班级「${v}」`:'选择班级';}
+    else if(scope==='student'){const ids=$$('#pubStudents input:checked').map(x=>x.value);n=ids.length;desc=`已选 ${n} 名学生`;}
+    else n=pubTargets('all').length;
+    hint.textContent=`将同步给 ${desc} · ${n} 人`;
+  }
+}
+function publishTask(pubId){
+  if(!Array.isArray(state.publishedTasks))state.publishedTasks=[];
+  const editing=!!pubId, cur=editing?state.publishedTasks.find(p=>p.id===pubId):null;
+  const type=$('#pubType')?.value||(cur?.type||'race'), title=$('#pubTitle')?.value.trim(), due=$('#pubDue')?.value;
+  const note=$('#pubNote')?.value.trim()||'', scope=$('input[name="pubScope"]:checked')?.value||'all';
+  if(!title||!due){toast('请填写任务标题与 DDL');return;}
+  let scopeValue='';
+  if(scope==='program')scopeValue=$('#pubProgram')?.value||'';
+  else if(scope==='class')scopeValue=$('#pubClass')?.value||'';
+  else if(scope==='student')scopeValue=$$('#pubStudents input:checked').map(x=>x.value);
+  if((scope==='program'||scope==='class')&&!scopeValue){toast('请选择'+PUB_SCOPE_LABEL[scope]);return;}
+  if(scope==='student'&&(!scopeValue||!scopeValue.length)){toast('请至少选择一名学生');return;}
+  const targets=pubTargets(scope,scopeValue); if(!targets.length){toast('该范围内暂无学生');return;}
+  const sids=targets.map(s=>s.id);
+  if(editing&&cur){
+    /* 编辑：更新记录与范围；已完成的保留 */
+    const oldDone=new Set((cur.sids||[]).filter(sid=>taskStatus(cur.id,sid)==='done'));
+    Object.assign(cur,{type,title,note,due,scope,scopeValue,sids});
+    sids.forEach(sid=>{if(oldDone.has(sid))setTaskStatus(cur.id,sid,'done');});
+    toast('任务已更新，共 '+sids.length+' 人');
+  }else{
+    state.publishedTasks.unshift({id:'PT'+Date.now(),type,title,note,due,scope,scopeValue,sids,createdAt:today()});
+    toast('任务已发布，同步给 '+sids.length+' 人');
+  }
+  save();closeModal();$('#content').innerHTML=renderEvents();bindPage();
+}
+function openPubEditor(pubId){
+  const cur=pubId?(state.publishedTasks||[]).find(p=>p.id===pubId):null;
+  if(!cur)return;
+  openModal('编辑发布任务 · '+cur.title,`<div class="dm-form">
+    <div class="grid g2"><div class="field"><label>任务类型</label><select id="pubType">${PUB_TYPES.map(([k,lb])=>`<option value="${k}" ${k===cur.type?'selected':''}>${lb}</option>`).join('')}</select></div>
+      <div class="field"><label>任务标题</label><input id="pubTitle" value="${saEsc(cur.title)}"></div></div>
+    <div class="grid g2"><div class="field"><label>DDL 截止日期</label><input type="date" id="pubDue" value="${cur.due}"></div>
+      <div class="field"><label>任务说明</label><input id="pubNote" value="${saEsc(cur.note||'')}"></div></div>
+    <div class="dm-hint">原同步范围：${PUB_SCOPE_LABEL[cur.scope]||cur.scope}${cur.scopeValue?' · '+saEsc(Array.isArray(cur.scopeValue)?cur.scopeValue.join('、'):cur.scopeValue):''}。如需修改范围，请在页面表单重新发布一条。</div>
+  </div>`,[{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'保存修改',cls:'btn-primary',fn:()=>publishTask(pubId)}],{wide:true});
+}
+function delPub(pubId){
+  const p=(state.publishedTasks||[]).find(x=>x.id===pubId); if(!p)return;
+  openModal('删除发布任务',`<div style="font-size:13px;color:var(--ink2)">确认删除「${saEsc(p.title)}」？将移除全部 ${p.sids.length} 人的待办与完成记录。</div>`,
+  [{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'确认删除',cls:'btn-primary',fn:()=>{
+    state.publishedTasks=state.publishedTasks.filter(x=>x.id!==pubId);
+    if(state.taskProgress)delete state.taskProgress[pubId];
+    save();closeModal();$('#content').innerHTML=renderEvents();bindPage();toast('发布任务已删除');
+  }}]);
+}
+
 function openCompEditor(){
   const cats=state.taxonomy.categories.map(c=>c.name);
   openModal('新建赛事',`
@@ -2527,7 +2831,7 @@ function openCompEditor(){
     if(!name||!prog){ toast('请填写赛事名称与竞赛线'); return; }
     const id='C'+Date.now(), info=catInfo(prog);
     state.competitions.push({id,name,program:prog,l1:$('#ceL1').value||info.l1,l2:$('#ceL2').value.trim()||info.l2,examDate:date,color:'#5b57e8',status:'on',scoreLines:[],
-      nodes:[{n:'项目启动',date,done:false}],tasks:[]});
+      website:'',rules:'',scripts:[],nodes:[{n:'项目启动',date,done:false}],tasks:[]});
     activeComp=id; compFilter='on'; compQ=''; save(); closeModal(); $('#content').innerHTML=renderEvents(); bindPage(); toast('赛事已创建并完成自动归类');
   }}]);
   const bindDetect=()=>{ const info=catInfo($('#ceProg').value); $('#ceL1').value=info.l1; $('#ceL2').value=info.l2==='待补充'?'':info.l2; $('#ceHint').textContent=`自动识别：${info.l1} / ${info.l2}${info.l1==='未分类'?'（未匹配到规则，请手动填写）':''}`; };
@@ -2708,6 +3012,18 @@ function navigate(page){
   bindPage();
 }
 document.addEventListener('click',e=>{
+  /* V11 赛事解读 / 任务发布 */
+  const ev=e.target.closest('#eventViewTabs [data-eview]'); if(ev){eventView=ev.dataset.eview;$('#content').innerHTML=renderEvents();bindPage();return;}
+  const bci=e.target.closest('#btnCompInfo'); if(bci){openCompInfo();return;}
+  const bast=e.target.closest('#btnAddScript'); if(bast){openScriptEditor(null);return;}
+  const bastt=e.target.closest('#btnAddScriptType'); if(bastt){openScriptType();return;}
+  const sct=e.target.closest('[data-scripttype]'); if(sct){scriptType=sct.dataset.scripttype;scriptQ='';$('#content').innerHTML=renderEvents();bindPage();return;}
+  const ese=e.target.closest('[data-editscript]'); if(ese){openScriptEditor(ese.dataset.editscript);return;}
+  const dse=e.target.closest('[data-delscript]'); if(dse){delScript(dse.dataset.delscript);return;}
+  const psv=e.target.closest('[data-pubdone]'); if(psv){const [pid,sid]=psv.dataset.pubdone.split('|');setTaskStatus(pid,sid,'done');navigate(currentPage);toast('任务已完成');return;}
+  const epb=e.target.closest('[data-editpub]'); if(epb){openPubEditor(epb.dataset.editpub);return;}
+  const dpb=e.target.closest('[data-delpub]'); if(dpb){delPub(dpb.dataset.delpub);return;}
+  const sbp=e.target.closest('#btnPublish'); if(sbp){publishTask();return;}
   /* V6 星级治理：评级通知 / 降星审批流 */
   const nfb=e.target.closest('#noticeFilter [data-nf]'); if(nfb){noticeFilter=nfb.dataset.nf;dmRerender();return;}
   const rb=e.target.closest('#starRole [data-role]'); if(rb){starRole=rb.dataset.role;dmRerender();return;}
@@ -2846,6 +3162,7 @@ document.addEventListener('input',e=>{
   if(t.id==='reportSearch'){filterReportStudents(t.value);return;}
   if(t.id==='compSearch'){compQ=t.value;$('#content').innerHTML=renderEvents();bindPage();$('#compSearch').focus();return;}
   if(t.id==='evRemSearch'){evRemQ=t.value;$('#content').innerHTML=renderEvents();bindPage();$('#evRemSearch').focus();return;}
+  if(t.id==='scriptSearch'){scriptQ=t.value;$('#content').innerHTML=renderEvents();bindPage();$('#scriptSearch').focus();return;}
   if(t.hasAttribute?.('data-listsearch')){
     const q=t.value.trim().toLowerCase(), body=t.closest('.modal-body');
     $$('[data-list-row]',body).forEach(r=>{r.style.display=!q||(r.dataset.search||'').includes(q)?'':'none';});
@@ -2929,6 +3246,12 @@ function bindPage(){
     const bs=$('#btnScoreLine');if(bs)bs.onclick=openScoreLineEditor;
     const bp=$('#btnAddPromo');if(bp)bp.onclick=()=>openPromoEditor(null);
     const be=$('#btnExportUnfinished');if(be)be.onclick=()=>exportUnfinished($('#exportTaskSelect')?.value||'');
+    /* 任务发布：范围切换实时更新提示 */
+    $$('input[name="pubScope"]').forEach(r=>r.onchange=refreshPubScope);
+    const pp=$('#pubProgram');if(pp)pp.onchange=refreshPubScope;
+    const pc=$('#pubClass');if(pc)pc.onchange=refreshPubScope;
+    $$('#pubStudents input').forEach(cb=>cb.onchange=refreshPubScope);
+    refreshPubScope();
     $$('#compFilters button').forEach(b=>b.onclick=()=>{compFilter=b.dataset.cf;$('#content').innerHTML=renderEvents();bindPage();});
     $$('#evRemRanges button').forEach(b=>b.onclick=()=>{evRange=+b.dataset.evrange;$('#content').innerHTML=renderEvents();bindPage();});
     $$('#taskRanges button').forEach(b=>b.onclick=()=>{taskRange=+b.dataset.taskrange;$('#content').innerHTML=renderEvents();bindPage();});

@@ -21,7 +21,14 @@ try { window.eval(taxJs); window.eval(js); } catch(e) { console.error('FATAL:', 
 
 const doc = window.document;
 const W = window;
-const click = sel => { const el = doc.querySelector(sel); if(!el) throw new Error('missing '+sel); el.click(); };
+const click = sel => {
+  /* V11：赛事与任务默认在「赛事解读」，模块 tab 属于「任务发布」视图，先自动切换 */
+  if(/^\[data-module=/.test(sel) && !doc.querySelector(sel)){
+    const ev=doc.querySelector('#eventViewTabs [data-eview="publish"]');
+    if(ev) ev.click();
+  }
+  const el = doc.querySelector(sel); if(!el) throw new Error('missing '+sel); el.click();
+};
 const txt = sel => (doc.querySelector(sel)?.textContent || '').trim();
 const setVal = (sel,v) => { const el=doc.querySelector(sel); if(!el) throw new Error('missing '+sel); el.value=v; el.dispatchEvent(new window.Event('input',{bubbles:true})); return el; };
 const assert = (cond,msg) => { if(!cond) errors.push('ASSERT FAIL: '+msg); };
@@ -102,10 +109,17 @@ console.log('✓ rule config editable + auto recompute');
 
 /* 6. 赛事页重构 + 分类表自动识别 */
 click('#nav .nav-item[data-page="events"]');
-assert(txt('#content').includes('各赛事任务完成统计')&&txt('#content').includes('参与人数'),'management stats exists');
-assert(txt('#content').includes('赛事任务')&&txt('#content').includes('学习动态管理任务')&&txt('#content').includes('促签任务')&&txt('#content').includes('基础服务'),'V8 four task modules exist (incl. 基础服务)');
+/* V11：默认「赛事解读」视图 */
+assert(doc.querySelector('#eventViewTabs [data-eview="decode"]')&&doc.querySelector('#eventViewTabs [data-eview="publish"]'),'V11 two top views exist');
+assert(txt('#content').includes('沟通话术')&&txt('#content').includes('官网网址')&&txt('#content').includes('赛事规则'),'V11 decode view shows website/rules/scripts');
 assert(txt('#content').includes('节点时间线'),'timeline still present');
 assert(!txt('#content').includes('全部任务与关键节点'),'old node-reminder panel removed');
+/* V11：任务发布视图 */
+click('#eventViewTabs [data-eview="publish"]');
+assert(txt('#content').includes('各赛事任务完成统计')&&txt('#content').includes('参与人数'),'management stats exists');
+assert(txt('#content').includes('赛事任务')&&txt('#content').includes('基础服务')&&txt('#content').includes('动态管理任务')&&txt('#content').includes('续费跟进'),'V11 four publish task types');
+assert(doc.querySelector('#pubDue')&&doc.querySelector('#btnPublish'),'V11 publish form has DDL + publish button');
+click('#eventViewTabs [data-eview="decode"]');
 assert(txt('#content').includes('近期任务')&&txt('#content').includes('近1天')&&txt('#content').includes('近30天'),'recent task time windows exist');
 assert(doc.querySelectorAll('[data-viewtaskstu]').length>0,'roster buttons present');
 assert(!txt('#content').includes('分类规则表'),'cluttered taxonomy table removed from events page');
@@ -213,7 +227,7 @@ click('[data-adddyn="three"]');
 setVal('#drTitle','测试：主动触达复盘'); setVal('#drDue','1');
 const drb=doc.querySelectorAll('#modalFoot button'); drb[drb.length-1].click();
 assert(doc.querySelectorAll('[data-editdyn]').length===dynRuleCount+1,'dynamic rule added live');
-click('[data-module="promo"]');
+click('[data-module="renew"]');
 click('#btnAddPromo');
 setVal('#pmTitle','测试促签任务');
 const pb=doc.querySelectorAll('#modalFoot button'); pb[pb.length-1].click();
@@ -729,6 +743,74 @@ click('#modalClose');
 /* ⑦ 样式 */
 assert(/\.stk-row\{/.test(css9)&&/\.fu-race\{/.test(css9),'V9 task-list + module tag styles exist');
 console.log('✓ V9 nine task types across three modules + student task list');
+
+const getState11 = () => JSON.parse(W.localStorage.getItem('lms_workbench_v3')||'{}');
+/* 19. V11：赛事解读（官网/规则/话术）+ 任务发布（四类型 + DDL + 四种同步范围） */
+click('#nav .nav-item[data-page="events"]');
+if(doc.querySelector('#eventViewTabs [data-eview="decode"]:not(.active)'))click('#eventViewTabs [data-eview="decode"]');
+const css11=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
+/* ① 赛事解读：默认带话术，按类型分组 */
+assert(txt('#content').includes('沟通话术')&&doc.querySelectorAll('.scr-card').length>0,'V11 decode view lists scripts by type');
+assert(doc.querySelectorAll('[data-scripttype]').length>=2,'V11 multiple script types shown');
+const scriptBefore11=doc.querySelectorAll('.scr-card').length;
+click('#btnAddScript');
+setVal('#scType','续费引导'); setVal('#scTitle','V11测试话术'); setVal('#scContent','这是测试话术内容');
+doc.querySelectorAll('#modalFoot button')[1].click();
+assert(txt('#content').includes('V11测试话术'),'V11 new script added');
+assert(txt('#content').includes('V11测试话术'),'V11 new script rendered');
+/* 编辑官网与规则 */
+click('#btnCompInfo');
+setVal('#ciWebsite','https://example.org/amc'); setVal('#ciRules','V11 测试规则：75分钟25题');
+doc.querySelectorAll('#modalFoot button')[1].click();
+assert(txt('#content').includes('https://example.org/amc')&&txt('#content').includes('V11 测试规则'),'V11 website + rules saved');
+/* ② 任务发布：四种类型齐全、DDL 必填 */
+click('#eventViewTabs [data-eview="publish"]');
+const pubTypes11=Array.from(doc.querySelectorAll('#pubType option')).map(o=>o.value);
+assert(['race','basic','dynamic','renew'].every(k=>pubTypes11.includes(k)),'V11 four publish task types selectable');
+const scopes11=Array.from(doc.querySelectorAll('input[name="pubScope"]')).map(r=>r.value);
+assert(['all','program','class','student'].every(k=>scopes11.includes(k)),'V11 four sync scopes selectable');
+/* ③ 全部学生发布 */
+const allCount11=getState11().students.length;
+setVal('#pubTitle','V11全部学生任务');
+doc.querySelectorAll('#modalFoot button').length; // noop
+const pbAll=doc.querySelector('#btnPublish'); pbAll.click();
+assert(getState11().publishedTasks.filter(p=>p.title==='V11全部学生任务').length===1,'V11 publish to all students');
+assert(getState11().publishedTasks.find(p=>p.title==='V11全部学生任务').sids.length===allCount11,'V11 all students targeted');
+assert(txt('#content').includes('V11全部学生任务'),'V11 published task listed');
+/* ④ 项目范围发布 */
+click('#eventViewTabs [data-eview="publish"]');
+setVal('#pubTitle','V11项目任务');
+const progSel=doc.querySelector('input[name="pubScope"][value="program"]'); progSel.checked=true; progSel.dispatchEvent(new window.Event('change',{bubbles:true}));
+setVal('#pubProgram','AMC10');
+doc.querySelector('#btnPublish').click();
+const pProg=getState11().publishedTasks.find(p=>p.title==='V11项目任务');
+assert(pProg&&pProg.scope==='program'&&pProg.sids.length>0,'V11 publish to program scope');
+assert(pProg.sids.every(function(id){var st=getState11().students.find(function(s){return s.id===id;});return st&&st.program==='AMC10';}),'V11 program scope targets matching students');
+/* ⑤ 班级范围发布 */
+click('#eventViewTabs [data-eview="publish"]');
+setVal('#pubTitle','V11班级任务');
+const clsSel=doc.querySelector('input[name="pubScope"][value="class"]'); clsSel.checked=true; clsSel.dispatchEvent(new window.Event('change',{bubbles:true}));
+const className11=getState11().students[0].className;
+setVal('#pubClass',className11);
+doc.querySelector('#btnPublish').click();
+const pCls=getState11().publishedTasks.find(p=>p.title==='V11班级任务');
+assert(pCls&&pCls.scope==='class'&&pCls.sids.length>0,'V11 publish to class scope');
+/* ⑥ 指定学生发布 + 完成状态走 taskProgress */
+click('#eventViewTabs [data-eview="publish"]');
+setVal('#pubTitle','V11指定学生任务');
+const stuSel=doc.querySelector('input[name="pubScope"][value="student"]'); stuSel.checked=true; stuSel.dispatchEvent(new window.Event('change',{bubbles:true}));
+const firstStu11=doc.querySelector('#pubStudents input'); firstStu11.checked=true; firstStu11.dispatchEvent(new window.Event('change',{bubbles:true}));
+doc.querySelector('#btnPublish').click();
+const pStu=getState11().publishedTasks.find(p=>p.title==='V11指定学生任务');
+assert(pStu&&pStu.scope==='student'&&pStu.sids.length===1,'V11 publish to selected student');
+/* ⑦ 发布任务进入总览跟进任务 + 近期任务 */
+assert(W.eval('followUpItems().some(x=>x.published&&x.title==="V11全部学生任务")'),'V11 published task appears in dashboard follow-ups');
+assert(W.eval('allModuleTasks().some(t=>t.title==="V11全部学生任务")'),'V11 published task appears in recent tasks');
+/* ⑧ 编辑 / 删除 */
+const editBtn11=doc.querySelector('[data-editpub]'); assert(editBtn11,'V11 edit button present');
+const delBtn11=doc.querySelector('[data-delpub]'); assert(delBtn11,'V11 delete button present');
+assert(/\.pub-form\{/.test(css11)&&/\.scr-grid\{/.test(css11),'V11 publish form + script styles exist');
+console.log('✓ V11 decode view + task publishing with four types / DDL / four scopes');
 
 console.log('\n===== ERRORS ('+errors.length+') =====');
 errors.forEach(e=>console.log('✗',e));

@@ -1267,3 +1267,51 @@ body{background:var(--bg);background-image:none}
 .stk-done{border:1px solid var(--line);background:#fff;color:var(--green);border-radius:7px;padding:5px 9px;font-size:11px;cursor:pointer;font-family:inherit;white-space:nowrap;transition:.15s}
 .stk-done:hover{background:var(--green);border-color:var(--green);color:#fff}
 @media(max-width:760px){.stk-note{margin-left:0;max-width:none}.stk-due{min-width:0;text-align:left}}
+
+/* ============ V11：赛事解读 / 任务发布 ============ */
+.view-seg{margin:14px 0 4px;width:max-content;max-width:100%}
+.view-seg button{padding:8px 22px;font-size:13px}
+.sub-mod-tabs{margin-top:14px}
+/* 赛事资料 */
+.decode-info{display:flex;flex-direction:column;gap:14px;padding:14px 16px}
+.info-row{display:flex;flex-direction:column;gap:5px;border-bottom:1px dashed var(--line2);padding-bottom:12px}
+.info-row:last-child{border-bottom:none;padding-bottom:0}
+.info-k{font-size:11px;color:var(--ink3);font-weight:600;letter-spacing:.3px}
+.info-v{font-size:12.5px;color:var(--ink2);line-height:1.75}
+.info-v.link{color:var(--brand);word-break:break-all;text-decoration:none}
+.info-v.link:hover{text-decoration:underline}
+.info-v.rules{white-space:pre-wrap;max-height:220px;overflow:auto}
+.info-v.muted,.muted{color:var(--ink3)}
+/* 话术库 */
+.scr-types{display:flex;gap:7px;flex-wrap:wrap}
+.scr-type{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink2);background:#f7faf8;border:1px solid var(--line);border-radius:20px;padding:5px 12px;cursor:pointer;transition:.15s}
+.scr-type span{font-size:10px;color:var(--ink3);background:#fff;border-radius:10px;padding:1px 6px}
+.scr-type.active{background:var(--brand-l);color:var(--brand);border-color:var(--brand);font-weight:600}
+.scr-type.active span{color:var(--brand);background:#fff}
+.scr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.scr-card{border:1px solid var(--line);border-radius:10px;padding:13px 15px;background:#fbfdfc;transition:.15s}
+.scr-card:hover{border-color:#b9e5d1}
+.scr-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.scr-head b{font-size:13px;color:#1f2d28}
+.scr-tools{display:flex;gap:3px;opacity:.55}
+.scr-card:hover .scr-tools{opacity:1}
+.scr-card p{font-size:12px;color:var(--ink2);line-height:1.75;margin:9px 0 0;white-space:pre-wrap}
+@media(max-width:760px){.scr-grid{grid-template-columns:1fr}}
+/* 任务发布表单 */
+.pub-form{padding:16px;background:#fbfdfc;border-radius:10px;border:1px solid var(--line2)}
+.pub-form .field em,.field-label em{color:var(--red);font-style:normal}
+.pub-scope{margin-top:14px}
+.field-label{display:block;font-size:12px;font-weight:600;color:#1f2d28;margin-bottom:8px}
+.pub-scope-opts{display:flex;gap:9px;flex-wrap:wrap}
+.pub-scope-opt{display:inline-flex;align-items:center;gap:7px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 13px;font-size:12.5px;cursor:pointer;transition:.15s;color:var(--ink2)}
+.pub-scope-opt:has(input:checked){border-color:var(--brand);background:var(--brand-l);color:var(--brand);font-weight:600}
+.pub-scope-opt input{accent-color:var(--brand)}
+.pub-scope-vals{margin-top:10px}
+.pub-val{max-width:320px;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;padding:8px 11px;font-size:12.5px;color:#1f2d28;font-family:inherit;background:#fff}
+.pub-stu-list{max-width:none;max-height:160px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 10px;border:1px solid var(--line);border-radius:8px;padding:10px}
+.pub-stu-list label{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink2);cursor:pointer}
+.pub-stu-list input{accent-color:var(--brand)}
+.pub-actions{display:flex;align-items:center;gap:14px;margin-top:16px}
+.pub-hint{font-size:12px;color:var(--ink3)}
+/* 发布待办标签 / 续费跟进模块 */
+.fu-tag.fu-pub{background:#eef2ff;color:#4f46e5}
