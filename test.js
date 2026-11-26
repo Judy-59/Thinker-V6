@@ -1028,6 +1028,69 @@ assert(!/\.dm-stats\{/.test(css19)&&!/\.dm-stats-note\{/.test(css19),'V19 dead s
 assert(!/const cnt=k=>all\.filter/.test(js19),'V19 dead cnt helper removed');
 console.log('✓ V19 demotion stats cards removed');
 
+/* 26. V20：指标跳转 + 任务清单入口 + 报名跟进未完成名单三态切换 */
+const getState20=()=>JSON.parse(W.localStorage.getItem('lms_workbench_v3'));
+click('#nav .nav-item[data-page="students"]');
+const jumps20=[...doc.querySelectorAll('#stuBody [data-jump]')].map(x=>x.dataset.jump);
+assert(['consume','homework','schedule','tasks'].every(k=>jumps20.includes(k)),'V20 student table has four jump cells');
+click('#stuBody [data-jump="consume"]');
+assert(txt('#modalTitle').includes('学生档案')&&doc.querySelector('#saTabs [data-satab="consume"].active'),'V20 出勤 jumps to 课消明细 tab');
+click('#modalClose');
+click('#stuBody [data-jump="homework"]');
+assert(doc.querySelector('#saTabs [data-satab="homework"].active'),'V20 作业按时 jumps to 作业记录 tab');
+click('#modalClose');
+click('#stuBody [data-jump="schedule"]');
+assert(doc.querySelector('#saTabs [data-satab="schedule"].active'),'V20 课程进度 jumps to 课表 tab');
+click('#modalClose');
+click('#stuBody [data-jump="tasks"]');
+assert(doc.querySelector('#saTabs [data-satab="tasks"].active'),'V20 最近任务 jumps to 任务清单 tab');
+click('#modalClose');
+click('#nav .nav-item[data-page="dashboard"]');
+assert(doc.querySelectorAll('#dashTableWrap [data-jump]').length>=3,'V20 dashboard table cells also jump');
+click('#nav .nav-item[data-page="events"]');
+const dec20=doc.querySelector('#eventViewTabs [data-eview="decode"]'); if(dec20)dec20.click();
+const gm20=doc.querySelector('[data-goto-memo]');
+assert(gm20,'V20 近期任务 has 任务清单 entry');
+gm20.click();
+assert(doc.querySelector('#eventViewTabs [data-eview="memo"].active'),'V20 任务清单 entry opens memo task list');
+/* 报名跟进：未完成名单状态切换三选项 */
+W.eval('openAggregateNames("报名跟进")');
+const es20=doc.querySelector('#modalBody [data-editstatus]');
+assert(es20,'V20 unfinished list has 切换状态 button');
+assert(doc.querySelector('#modalBody [data-aggdone]'),'V20 quick mark-done preserved');
+es20.click();
+assert(['已完成','不报名，前端家长均已知晓','跟进中'].every(x=>txt('#modalBody').includes(x)),'V20 报名跟进 shows three options');
+assert(doc.querySelector('#tsMethodInput'),'V20 报名方式 field exists');
+const optDone20=[...doc.querySelectorAll('.ts-opt')].find(x=>x.textContent.includes('已完成'));
+optDone20.click();
+assert(doc.querySelector('#tsMethod').style.display==='block','V20 choosing 已完成 reveals 报名方式');
+const save20=()=>[...doc.querySelectorAll('#modalFoot button')].find(b=>b.textContent.includes('保存状态'));
+save20().click();
+assert(txt('#toast').includes('请填写报名方式'),'V20 报名方式 is required');
+setVal('#tsMethodInput','官网报名');
+save20().click();
+const k20=es20.dataset.editstatus.split('|');
+const st20=getState20();
+assert(st20.taskProgress[k20[0]][k20[1]]==='done','V20 已完成 marks task done');
+assert(st20.taskMeta[k20[0]+'|'+k20[1]].mode==='signup_done'&&st20.taskMeta[k20[0]+'|'+k20[1]].method==='官网报名','V20 meta persists 报名方式');
+/* 不报名 + 原因备注 */
+click('#modalClose');
+W.eval('openAggregateNames("报名跟进")');
+const es20b=doc.querySelector('#modalBody [data-editstatus]');
+if(es20b){
+  es20b.click();
+  const optNo20=[...doc.querySelectorAll('.ts-opt')].find(x=>x.textContent.includes('不报名'));
+  optNo20.click();
+  assert(doc.querySelector('#tsNote').style.display==='block','V20 choosing 不报名 reveals reason field');
+  setVal('#tsNoteInput','时间冲突，家长已知晓');
+  save20().click();
+  const kb=es20b.dataset.editstatus.split('|');
+  const st20b=getState20();
+  assert(st20b.taskMeta[kb[0]+'|'+kb[1]].mode==='no_signup'&&st20b.taskMeta[kb[0]+'|'+kb[1]].note==='时间冲突，家长已知晓','V20 meta persists 不报名 reason');
+}
+click('#modalClose');
+console.log('✓ V20 jump-to-panel links + task list entry + signup follow-up three-state switch');
+
 console.log('\n===== ERRORS ('+errors.length+') =====');
 errors.forEach(e=>console.log('✗',e));
 if(!errors.length) console.log('ALL CHECKS PASSED');

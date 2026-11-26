@@ -843,6 +843,8 @@ function load(){
     if(typeof x.reason==='string')x.reason=x.reason.replace(/加权总分/g,'总分');
   });
   if(!data.taskDoneAt||typeof data.taskDoneAt!=='object') data.taskDoneAt=null;
+  /* V20：任务跟进状态扩展信息（报名方式 / 不报名原因），老数据补空 */
+  if(!data.taskMeta||typeof data.taskMeta!=='object') data.taskMeta={};
   /* V7：沟通类型填写记忆 —— 汇总历史沟通类型，新增沟通时自动带入上次用过的类型 */
   if(!Array.isArray(data.commTypeMemory)||!data.commTypeMemory.length){
     const preset=['课后反馈','课前提醒','报名跟进','答疑','作业催收'];
@@ -1738,10 +1740,10 @@ function dashTableHTML(ss){
   const rows=list.slice(0,8).map(s=>{
     const cp=courseProgress(s), [aDone,aTotal]=attPair(s), [hDone,hTotal]=hwPair(s);
     const name=`<td>${personCell(s)}</td>`;
-    const prog=`<td><div class="course-prog"><span class="cp-bar"><i style="width:${cp.pct}%"></i></span><span>${cp.done}/${cp.total}</span></div></td>`;
-    const attCell=`<td>${countBar(aDone,aTotal)}</td>`, hwCell=`<td>${countBar(hDone,hTotal)}</td>`;
+    const prog=`<td data-jump="schedule" data-jump-stu="${s.id}" title="点击查看该生课表"><div class="course-prog"><span class="cp-bar"><i style="width:${cp.pct}%"></i></span><span>${cp.done}/${cp.total}</span></div></td>`;
+    const attCell=`<td data-jump="consume" data-jump-stu="${s.id}" title="点击查看该生课消明细">${countBar(aDone,aTotal)}</td>`, hwCell=`<td data-jump="homework" data-jump-stu="${s.id}" title="点击查看该生作业记录">${countBar(hDone,hTotal)}</td>`;
     if(projectView) return `<tr data-stu="${s.id}">${name}<td><span class="tag green">${s.program}</span></td><td>${starBadge(s.star)}</td>${attCell}${hwCell}${prog}<td>${homeworkCell(s)}</td><td style="font-size:12px;color:var(--ink2)">${trim2(s.nextHomework||'—',14)}</td></tr>`;
-    return `<tr data-stu="${s.id}">${name}<td><span class="tag ${isProject(s)?'green':'blue'}">${CAT_LABEL[catOf(s)]}</span> ${trim2(s.program,10)}</td><td>${starBadge(s.star)}</td>${attCell}${hwCell}${prog}<td>${recentTaskCell(s)}</td></tr>`;
+    return `<tr data-stu="${s.id}">${name}<td><span class="tag ${isProject(s)?'green':'blue'}">${CAT_LABEL[catOf(s)]}</span> ${trim2(s.program,10)}</td><td>${starBadge(s.star)}</td>${attCell}${hwCell}${prog}<td data-jump="tasks" data-jump-stu="${s.id}" title="点击查看该生任务清单">${recentTaskCell(s)}</td></tr>`;
   }).join('') || noStudents('当前筛选下暂无学生',projectView?8:7);
   return `<div style="overflow-x:auto"><table class="tbl"><thead>${head}</thead><tbody>${rows}</tbody></table></div>
     <div class="list-foot">显示 ${Math.min(list.length,8)} / ${list.length} 人 ${list.length>8?`<button class="btn btn-ghost btn-sm" data-showall="students">查看全部 ${list.length} 人 →</button>`:''}</div>`;
@@ -1818,9 +1820,9 @@ function renderStuRows(){
     <td>${personCell(s)}</td>
     <td><span class="tag ${isProject(s)?'green':'blue'}">${s.program}</span><div class="stu-cls" title="${saEsc(s.className)}">${trim2(s.className,16)}</div></td>
     <td>${starBadge(s.star)}<div style="font-size:10px;color:var(--ink3)">系统自动</div></td>
-    <td>${rateBar(attRate(s))}</td><td>${rateBar(hwRate(s))}</td>
-    <td><div class="course-prog"><span class="cp-bar"><i style="width:${cp.pct}%"></i></span><span>${cp.done}/${cp.total}</span></div></td>
-    <td>${recentTaskCell(s)}</td>
+    <td data-jump="consume" data-jump-stu="${s.id}" title="点击查看该生课消明细">${rateBar(attRate(s))}</td><td data-jump="homework" data-jump-stu="${s.id}" title="点击查看该生作业记录">${rateBar(hwRate(s))}</td>
+    <td data-jump="schedule" data-jump-stu="${s.id}" title="点击查看该生课表"><div class="course-prog"><span class="cp-bar"><i style="width:${cp.pct}%"></i></span><span>${cp.done}/${cp.total}</span></div></td>
+    <td data-jump="tasks" data-jump-stu="${s.id}" title="点击查看该生任务清单">${recentTaskCell(s)}</td>
     <td>${s.manager}</td>
     <td><span class="tag ${STATUS_TONE[s.serviceStatus]||'soft'}">${s.serviceStatus||'服务中'}</span></td>
     <td style="font-size:12px;color:var(--ink2)">${s.stage}</td>
@@ -2659,6 +2661,56 @@ function followAggregates(tasks){
       total:all.length,done,undone:all.length-done,pending:all.filter(x=>!x.sts.every(st=>st==='done'))};
   }).filter(g=>g.n>0);
 }
+/* ===== V20：任务跟进状态（报名跟进三选项：已完成 / 不报名 / 跟进中） ===== */
+function taskMetaKey(taskId,sid){ return taskId+'|'+sid; }
+function taskMeta(taskId,sid){ return (state.taskMeta||{})[taskMetaKey(taskId,sid)]||{}; }
+function setTaskMeta(taskId,sid,obj){
+  state.taskMeta=state.taskMeta||{};
+  state.taskMeta[taskMetaKey(taskId,sid)]={...taskMeta(taskId,sid),...obj,at:today()};
+}
+function taskTitleOf(taskId){ const t=allModuleTasks().find(x=>x.id===taskId); return t?t.title:''; }
+function isSignupFollow(kind,taskId){ return kind==='报名跟进'||/报名跟进/.test(taskTitleOf(taskId)); }
+function statusPillOf(taskId,sid){
+  const m=taskMeta(taskId,sid), st=taskStatus(taskId,sid);
+  if(m.mode==='signup_done')return `<span class="st-pill st-done" title="报名方式：${saEsc(m.method||'—')}">已完成 · ${saEsc(m.method||'已报名')}</span>`;
+  if(m.mode==='no_signup')return `<span class="st-pill st-done" title="${saEsc(m.note||'家长均已知晓')}">不报名 · 家长已知晓</span>`;
+  if(m.mode==='following')return '<span class="st-pill st-doing">跟进中</span>';
+  return `<span class="st-pill st-${st}">${ST_LABEL[st]||'未开始'}</span>`;
+}
+function openTaskStatusEditor(taskId,sid,kind,back,compId){
+  const s=state.students.find(x=>x.id===sid); if(!s)return;
+  const title=taskTitleOf(taskId)||kind||'任务';
+  const signup=isSignupFollow(kind,taskId);
+  const m=taskMeta(taskId,sid);
+  const cur=m.mode||(taskStatus(taskId,sid)==='done'?'signup_done':'following');
+  const opts=signup
+    ? [['signup_done','已完成','学生已完成报名，需登记报名方式'],['no_signup','不报名，前端家长均已知晓','确认不参加、家长已知晓，可补充原因'],['following','跟进中','继续联系家长确认报名意向']]
+    : [['done','已完成','该任务已办结'],['following','跟进中','仍在推进']];
+  const curOk=opts.some(o=>o[0]===cur)?cur:opts[0][0];
+  openModal('切换状态 · '+s.name,`<div class="dm-form">
+    <div class="ts-head"><b>${saEsc(s.name)}</b> · ${saEsc(title)}<span>${signup?'报名跟进':'任务状态'}</span></div>
+    <div class="ts-opts">${opts.map(([v,lb,desc])=>`<label class="ts-opt ${curOk===v?'sel':''}"><input type="radio" name="tsMode" value="${v}" ${curOk===v?'checked':''}><span><b>${lb}</b><em>${desc}</em></span></label>`).join('')}</div>
+    <div class="ts-field" id="tsMethod" style="display:${curOk==='signup_done'?'block':'none'}"><label>报名方式 <i>*</i></label><input id="tsMethodInput" class="form-input" placeholder="如 官网报名 / 学校统一报名 / 学管代报名" value="${saEsc(m.method||'')}"></div>
+    <div class="ts-field" id="tsNote" style="display:${curOk==='no_signup'?'block':'none'}"><label>原因备注（选填）</label><textarea id="tsNoteInput" class="dm-textarea" rows="3" placeholder="如 时间冲突 / 已改报其他赛事 / 家长暂缓…">${saEsc(m.note||'')}</textarea></div>
+    <div class="note-box" style="margin-top:12px">保存后该学生的任务状态会同步到近期任务、看板与学生档案「任务清单」。</div>
+  </div>`,[
+    {t:'取消',cls:'btn-ghost',fn:closeModal},
+    {t:'保存状态',cls:'btn-primary',fn:()=>{
+      const mode=$('input[name="tsMode"]:checked')?.value; if(!mode)return;
+      const method=($('#tsMethodInput')?.value||'').trim(), note=($('#tsNoteInput')?.value||'').trim();
+      if(mode==='signup_done'&&!method){toast('请填写报名方式');return;}
+      setTaskStatus(taskId,sid,mode==='following'?'doing':'done');
+      setTaskMeta(taskId,sid,{mode,method:mode==='signup_done'?method:'',note:mode==='no_signup'?note:''});
+      save();
+      if(currentPage==='events'){$('#content').innerHTML=renderEvents();bindPage();}
+      else if(currentPage==='dashboard'){refreshDash();}
+      closeModal();
+      if(back==='agg'&&kind)openAggregateNames(kind);
+      else openTaskStudents(taskId,compId||'',title);
+      toast('状态已更新');
+    }}
+  ]);
+}
 function openAggregateNames(kind){
   const tasks=allModuleTasks().filter(t=>isFollowTask(t)&&followKindOf(t)===kind&&daysUntil(t.due)<=30);
   const byStu=new Map();
@@ -2670,11 +2722,11 @@ function openAggregateNames(kind){
   const rows=pend.map(x=>{
     const i=x.sts.findIndex(st=>st!=='done'), tid=x.ids[i];
     return `<div class="list-row" data-list-row data-search="${saEsc((x.s.name+x.s.program+x.s.manager).toLowerCase())}">
-      ${personCell(x.s,'<span class="st-pill st-todo">待完成</span>')}
+      ${personCell(x.s,statusPillOf(tid,x.s.id))}
       <div class="agg-row-meta">${saEsc(x.s.program)} · ${saEsc(x.s.manager)} · 截止 ${fmtDate(x.due)}</div>
-      <button class="btn btn-ghost btn-sm" data-aggdone="${tid}|${x.s.id}" data-aggkind="${kind}">标记完成</button></div>`;
+      <div class="agg-row-ops"><button class="btn btn-primary btn-sm" data-editstatus="${tid}|${x.s.id}|${saEsc(kind)}|agg|">切换状态</button><button class="btn btn-ghost btn-sm" data-aggdone="${tid}|${x.s.id}" data-aggkind="${kind}">标记完成</button></div></div>`;
   }).join('')||'<div style="color:var(--ink3);font-size:12px;padding:20px;text-align:center">该任务已全部完成</div>';
-  openListModal(kind+' · 待完成名单',rows,`共 ${pend.length} 人 · 近30天口径`);
+  openListModal(kind+' · 待完成名单',rows,`共 ${pend.length} 人 · 近30天口径 · 点「切换状态」可登记报名结果`);
 }
 function recentAggRow(t){
   const feedback=t.agg&&t.kind==='课后反馈';
@@ -2714,7 +2766,7 @@ function renderRecentSection(ranges,tasks,recent,un,focusedComp,opts){
   const raceHint=focusedComp?`赛事任务仅显示「${saEsc(focusedComp.name)}」的配置节点与发布任务，切换赛事即切换`:'赛事任务按配置节点与发布任务汇总';
   return `<div class="card ev2-card recent-card">
     <div class="sec-head"><div class="sec-title">近期任务 <span class="hint">${raceHint} · 点击查看未完成名单</span></div>
-      <span class="ev2-panel-actions"><div class="seg mini" id="taskRanges">${ranges.map(([n,l])=>`<button data-taskrange="${n}" class="${taskRange===n?'active':''}">${l}</button>`).join('')}</div>
+      <span class="ev2-panel-actions"><button class="btn btn-ghost btn-sm" data-goto-memo title="查看全平台任务清单与日历">任务清单 →</button><div class="seg mini" id="taskRanges">${ranges.map(([n,l])=>`<button data-taskrange="${n}" class="${taskRange===n?'active':''}">${l}</button>`).join('')}</div>
       <select id="exportTaskSelect" class="export-task-sel" title="选择要导出的任务"><option value="">当前视图任务（${un.filter(t=>!hide.includes(t.module)).length} 条未完成）</option>${tasks.filter(t=>!hide.includes(t.module)).map(t=>`<option value="${t.id}">${trim2(t.title,18)} · ${MOD_LABEL[t.module]||'任务'}</option>`).join('')}</select>
       <button class="btn btn-primary btn-sm" id="btnExportUnfinished">导出未完成名单</button></span></div>
     ${rows}
@@ -2892,9 +2944,9 @@ function openTaskStudents(taskId,compId,title){
   const c=compById(compId);
   const t=allModuleTasks().find(x=>x.id===taskId);
   const list=c?studentsOfProgram(c.program):(t?.assign||[]);
-  const rows=list.map(s=>{const st=taskStatus(taskId,s.id);return `<div class="list-row" data-list-row data-search="${(s.name+s.program).toLowerCase()}" data-stu="${s.id}">
-    ${personCell(s,`<span class="st-pill st-${st}">${ST_LABEL[st]}</span>`)}
-    <button class="btn btn-ghost btn-sm" data-cycle="${taskId}" data-sid="${s.id}">切换状态</button></div>`;}).join('')||'<div style="color:var(--ink3);font-size:12px;padding:20px;text-align:center">该竞赛暂无学生</div>';
+  const rows=list.map(s=>`<div class="list-row" data-list-row data-search="${(s.name+s.program).toLowerCase()}" data-stu="${s.id}">
+    ${personCell(s,statusPillOf(taskId,s.id))}
+    <button class="btn btn-primary btn-sm" data-editstatus="${taskId}|${s.id}||task|${saEsc(compId||'')}">切换状态</button></div>`).join('')||'<div style="color:var(--ink3);font-size:12px;padding:20px;text-align:center">该竞赛暂无学生</div>';
   openListModal('任务学生名单 · '+(title||''),`<div class="list-toolbar"><input class="mini-input full" data-listsearch placeholder="搜索姓名 / 竞赛"></div><div data-listbody>${rows}</div>`,`共 ${list.length} 人`);
 }
 function openFiles(sid){
@@ -3383,6 +3435,24 @@ document.addEventListener('click',e=>{
     if(!y||!l){toast('请填写年份与分数线');return;}
     c.scoreLines.push({year:y,line:l});c.scoreLines.sort((a,b)=>b.year.localeCompare(a.year));save();closeModal();openScoreLineEditor();toast('分数线已登记');return;}
   const dsl=e.target.closest('[data-delsl]'); if(dsl){const c=compById(dsl.dataset.delsl);c.scoreLines.splice(+dsl.dataset.i,1);save();closeModal();openScoreLineEditor();return;}
+  /* V20：指标单元格 → 打开该学生档案并切到对应面板 */
+  const jt=e.target.closest('[data-jump]'); if(jt){
+    const sid=jt.dataset.jumpStu, tab=jt.dataset.jump;
+    if(sid&&tab){openStudent(sid);saTab=tab;saSub='records';rerenderSATab();}
+    return;}
+  /* V20：近期任务 → 全平台任务清单（备忘录视图） */
+  const gm=e.target.closest('[data-goto-memo]'); if(gm){eventView='memo';$('#content').innerHTML=renderEvents();bindPage();return;}
+  /* V20：未完成名单状态切换（报名跟进三选项） */
+  const es=e.target.closest('[data-editstatus]'); if(es){
+    const [tid,sid,kind,back,compId]=es.dataset.editstatus.split('|');
+    openTaskStatusEditor(tid,sid,kind,back,compId);return;}
+  const tso=e.target.closest('.ts-opt'); if(tso){
+    const inp=tso.querySelector('input[name=tsMode]'); if(inp)inp.checked=true;
+    $$('.ts-opt').forEach(x=>x.classList.toggle('sel',x===tso));
+    const v=inp?inp.value:'', fm=$('#tsMethod'), fn=$('#tsNote');
+    if(fm)fm.style.display=v==='signup_done'?'block':'none';
+    if(fn)fn.style.display=v==='no_signup'?'block':'none';
+    return;}
   const stu=e.target.closest('tr[data-stu], .list-row[data-stu], .node-row[data-stu], .remind-main[data-stu]'); if(stu){openStudent(stu.dataset.stu);return;}
 });
 document.addEventListener('input',e=>{
