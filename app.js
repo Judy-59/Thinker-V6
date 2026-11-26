@@ -13,7 +13,7 @@ const $ = (s, el=document) => el.querySelector(s);
 const $$ = (s, el=document) => Array.from(el.querySelectorAll(s));
 
 const PAGE_TITLES = {
-  dashboard:'总览看板', students:'学生档案', rating:'星级管理',
+  dashboard:'总览看板', students:'学生档案', calendar:'课表月历', rating:'星级管理',
   reports:'报告中心', events:'赛事与任务', hours:'课时统计', coupons:'优惠码管理',
   internal:'内部管理', qa:'质检', performance:'学管绩效',
   ai:'AI 辅助', integration:'平台衔接', rules:'规则与口径', starRules:'星级规则配置'
@@ -777,6 +777,9 @@ let eventModule='race'; // race | dynamic | promo | basic
 let eventView='decode', scriptType='', scriptQ='';  // 赛事与任务顶层：赛事解读 / 任务发布 / 备忘录
 /* V15 备忘录：月份偏移 / 选中日期 / 紧迫度筛选 */
 let memoMonthOffset=0, memoDay='', memoFilter='all';
+/* V23 总览近期赛事节点范围 / 课表月历（月份、选中日、搜索词、学生范围、仅看未完成） */
+let dashNodeRange=7;
+let calMonthOffset=0, calDay='', calQ='', calStudent='all', calOnlyPending=false;
 /* 任务发布：四大类型 → 归属模块；同步范围 → 目标学生 */
 const PUB_TYPES=[['race','赛事任务'],['basic','基础服务'],['dynamic','动态管理任务'],['renew','续费跟进']];
 const PUB_SCOPES=[['all','全部学生'],['program','项目'],['class','班级'],['student','指定学生']];
@@ -1693,6 +1696,130 @@ function exportCoupons(){
   downloadBlob(csv,`优惠码使用明细_${today()}.csv`,'text/csv;charset=utf-8');
   toast(`已导出 ${list.length} 条优惠码记录`);
 }
+/* ============ V23 总览：近期赛事节点（在架竞赛 nodes，按日期紧迫度） ============ */
+function upcomingNodes(){
+  const out=[];
+  (state.competitions||[]).filter(c=>c.status==='on').forEach(c=>{
+    (c.nodes||[]).forEach(n=>{
+      if(!n.date)return;
+      out.push({comp:c,name:n.n,date:n.date,done:!!n.done,du:daysUntil(n.date),
+        stus:studentsOfProgram(c.program)});
+    });
+  });
+  return out.sort((a,b)=>a.date.localeCompare(b.date));
+}
+function dashNodeList(){
+  const q=dashQ.trim().toLowerCase();
+  return upcomingNodes().filter(x=>{
+    const inRange=dashNodeRange>=9999?true:x.du<=dashNodeRange;   // 含今天与逾期
+    if(!inRange)return false;
+    if(!q)return true;
+    return (x.comp.name+x.name+x.comp.program+(x.comp.l1||'')+(x.comp.l2||'')).toLowerCase().includes(q);
+  });
+}
+function dashNodeHTML(){
+  const list=dashNodeList();
+  const rows=list.slice(0,9).map(x=>{
+    const du=x.du, od=du<0;
+    const status=x.done?'<span class="dn-badge done">已完成</span>':od?'<span class="dn-badge od">已逾期</span>':'<span class="dn-badge todo">待推进</span>';
+    return `<div class="dn-row" data-goto="events">
+      <div class="dn-date"><b>${fmtDate(x.date)}</b><span>${saEsc(x.comp.program)}</span></div>
+      <div class="dn-main"><div class="dn-t"><i class="dn-dot" style="background:${saEsc(x.comp.color||'#5b57e8')}"></i>${saEsc(x.name)}${status}</div>
+        <div class="dn-m">${saEsc(x.comp.name)} · 涉及 ${x.stus.length} 名学生</div></div>
+      <div class="dn-time ${od?'od':du===0?'today':''}">${od?'逾期 '+Math.abs(du)+' 天':du===0?'今天':'剩 '+du+' 天'}</div>
+    </div>`;
+  }).join('')||'<div class="dn-empty">当前范围内暂无赛事节点，可切换「30天 / 全部」查看</div>';
+  return rows+`<div class="list-foot"><span>共 ${list.length} 个节点</span><button class="btn btn-ghost btn-sm" data-goto="events">赛事与任务 →</button></div>`;
+}
+
+/* ============ V23 课表月历：全部学生 / 指定学生，可搜索、可切月 ============ */
+function calLessons(){
+  const q=calQ.trim().toLowerCase();
+  const out=[];
+  (state.students||[]).forEach(s=>{
+    if(calStudent!=='all'&&s.id!==calStudent)return;
+    (s.schedule||[]).forEach(c=>{
+      if(!c.date)return;
+      const hay=(s.name+(s.program||'')+(s.className||'')+(c.name||'')+(c.teacher||'')+(c.time||'')).toLowerCase();
+      if(q&&!hay.includes(q))return;
+      if(calOnlyPending&&c.status==='已完成')return;
+      out.push({sid:s.id,sname:s.name,program:s.program||'',className:s.className||'',
+        id:c.id,date:c.date,time:c.time||'',week:c.week||'',name:c.name||'课程',
+        teacher:c.teacher||s.mentor||s.manager||'',status:c.status||'待上课'});
+    });
+  });
+  return out.sort((a,b)=>a.date.localeCompare(b.date)||String(a.time).localeCompare(String(b.time)));
+}
+function calMonthInfo(){
+  const base=new Date(); base.setDate(1); base.setMonth(base.getMonth()+calMonthOffset);
+  return {y:base.getFullYear(),m:base.getMonth()};
+}
+function calInMonth(lessons){
+  const {y,m}=calMonthInfo(), prefix=`${y}-${String(m+1).padStart(2,'0')}-`;
+  return lessons.filter(l=>String(l.date).startsWith(prefix));
+}
+function calGridHTML(lessons){
+  const {y,m}=calMonthInfo();
+  const first=new Date(y,m,1).getDay(), total=new Date(y,m+1,0).getDate();
+  const byDate=new Map();
+  lessons.forEach(l=>{ if(!byDate.has(l.date))byDate.set(l.date,[]); byDate.get(l.date).push(l); });
+  const cells=[];
+  for(let i=0;i<first;i++)cells.push('<div class="cal-cell blank"></div>');
+  for(let day=1;day<=total;day++){
+    const ds=`${y}-${String(m+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+    const ls=byDate.get(ds)||[];
+    const chips=ls.slice(0,3).map(l=>`<span class="cal-chip ${l.status==='已完成'?'done':'todo'}" title="${saEsc(l.sname+' · '+l.name+' · '+l.time)}"><i>${saEsc(String(l.time).split('-')[0]||'')}</i>${saEsc(l.sname)}<em>${saEsc(trim2(l.name,7))}</em></span>`).join('');
+    cells.push(`<div class="cal-cell ${ds===today()?'today':''} ${calDay===ds?'sel':''} ${ls.length?'has':''}" data-calday="${ds}">
+      <span class="cal-num">${day}${ds===today()?'<i>今</i>':''}</span>
+      ${ls.length?`<span class="cal-cnt">${ls.length}</span>`:''}
+      <div class="cal-chips">${chips}${ls.length>3?`<span class="cal-more">+${ls.length-3} 节</span>`:''}</div></div>`);
+  }
+  return cells.join('');
+}
+function calSideHTML(lessons){
+  const inMonth=calInMonth(lessons);
+  const list=calDay?inMonth.filter(l=>l.date===calDay):inMonth;
+  const groups=new Map();
+  list.forEach(l=>{ if(!groups.has(l.date))groups.set(l.date,[]); groups.get(l.date).push(l); });
+  const rows=[...groups.entries()].map(([date,ls])=>`
+    <div class="cal-day-group"><div class="cal-day-head"><b>${fmtDate(date)}</b><span>${['周日','周一','周二','周三','周四','周五','周六'][new Date(date+'T00:00:00').getDay()]} · ${ls.length} 节</span></div>
+    ${ls.map(l=>`<div class="cal-lesson">
+      <span class="cal-l-time">${saEsc(l.time||'—')}</span>
+      <div class="cal-l-main"><div class="cal-l-t"><button class="cal-l-stu" data-calstu="${saEsc(l.sid)}" title="打开该生课表">${saEsc(l.sname)}</button><span class="cal-l-status ${l.status==='已完成'?'done':'todo'}">${saEsc(l.status)}</span></div>
+        <div class="cal-l-m">${saEsc(l.name)} · ${saEsc(l.teacher||'—')} · ${saEsc(l.program||'')}</div></div>
+    </div>`).join('')}</div>`).join('');
+  const head=calDay?`<div class="cal-side-head"><b>${fmtDate(calDay)} 的课程</b><button class="btn btn-ghost btn-sm" data-calclear>看本月全部</button></div>`
+    :`<div class="cal-side-head"><b>本月课程明细</b><span class="cal-side-hint">点日历某天可只看当天</span></div>`;
+  return head+(rows||'<div class="cal-empty">当前筛选下暂无课程</div>');
+}
+function renderCalendar(){
+  const lessons=calLessons(), inMonth=calInMonth(lessons);
+  const {y,m}=calMonthInfo();
+  const stuCount=new Set(inMonth.map(l=>l.sid)).size;
+  const doneCount=inMonth.filter(l=>l.status==='已完成').length;
+  const stus=state.students||[];
+  return `
+  <div class="page-head"><div class="page-title">课表月历</div>
+    <div class="page-desc"><span class="cal-head-hint">全部学生 / 指定学生课程一屏查看 · 点击学生名直达档案课表</span></div></div>
+  <div class="card cal-card">
+    <div class="cal-toolbar">
+      <div class="cal-month-nav"><button class="cal-navbtn" data-calmonth="-1" title="上个月">‹</button><b>${y} 年 ${m+1} 月</b><button class="cal-navbtn" data-calmonth="1" title="下个月">›</button><button class="btn btn-ghost btn-sm" data-calmonth="0">回到本月</button></div>
+      <div class="cal-filters">
+        <div class="search cal-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="calSearch" value="${saEsc(calQ)}" placeholder="搜索学生 / 竞赛线 / 班级 / 课程 / 导师"></div>
+        <select id="calStudent" class="cal-select"><option value="all" ${calStudent==='all'?'selected':''}>全部学生</option>${stus.map(s=>`<option value="${saEsc(s.id)}" ${calStudent===s.id?'selected':''}>${saEsc(s.name)} · ${saEsc(s.program)}</option>`).join('')}</select>
+        <label class="cal-check"><input type="checkbox" id="calOnlyPending" ${calOnlyPending?'checked':''}><span>仅看未完成</span></label>
+        <button class="btn btn-ghost btn-sm" data-calreset>重置</button>
+      </div>
+    </div>
+    <div class="cal-stats"><span>本月 <b>${inMonth.length}</b> 节课</span><span>涉及 <b>${stuCount}</b> 名学生</span><span class="ok">已完成 <b>${doneCount}</b> 节</span><span class="todo">待上课 <b>${inMonth.length-doneCount}</b> 节</span>
+      <div class="cal-legend"><span><i class="lg todo"></i>待上课</span><span><i class="lg done"></i>已完成</span></div></div>
+    <div class="cal-layout">
+      <div class="cal-wrap"><div class="cal-week">${['日','一','二','三','四','五','六'].map(x=>`<span>${x}</span>`).join('')}</div><div class="cal-grid" id="calGrid">${calGridHTML(lessons)}</div></div>
+      <div class="cal-side" id="calSide">${calSideHTML(lessons)}</div>
+    </div>
+  </div>`;
+}
+
 function renderDashboard(){
   const all=state.students;
   const ss=all.filter(s=>dashCat==='all'||catOf(s)===dashCat);
@@ -1722,7 +1849,7 @@ function renderDashboard(){
   </div>
   <div class="dash-toolbar">
     <div class="seg cat-tabs" id="dashCats">${tabs.map(([k,lb,n])=>`<button data-cat="${k}" class="${dashCat===k?'active':''}">${lb} <em>${n}</em></button>`).join('')}</div>
-    <div class="search dash-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="dashSearch" value="${dashQ.replace(/"/g,'&quot;')}" placeholder="搜索姓名 / 竞赛 / 学管"></div>
+    <div class="search dash-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="dashSearch" value="${dashQ.replace(/"/g,'&quot;')}" placeholder="搜索赛事 / 节点 / 项目"></div>
     <span class="dash-total">当前 <b>${ss.length}</b> 人 · 已到课次 <b>${attSum[0]}/${attSum[1]}</b> · 作业已完成 <b>${hwSum[0]}/${hwSum[1]}</b> 次</span>
   </div>
   <div class="grid g4 mb16">
@@ -1733,8 +1860,12 @@ function renderDashboard(){
   </div>
   <div class="grid g21 mb16">
     <div class="card" style="padding:20px 22px">
-      <div class="sec-head"><div class="sec-title">在管学生 <span class="hint">点击行查看档案</span></div><button class="btn btn-ghost btn-sm" data-goto="students">学生档案 →</button></div>
-      <div id="dashTableWrap">${dashTableHTML(ss)}</div>
+      <div class="sec-head"><div class="sec-title">近期赛事节点 <span class="hint">按紧迫度查看 · 点击前往赛事与任务</span></div><div class="dn-head-ops"><button class="btn btn-ghost btn-sm" data-goto="students">学生档案 →</button><button class="btn btn-ghost btn-sm" data-goto="calendar">课表月历 →</button></div></div>
+      <div class="rem-toolbar">
+        <div class="seg mini" id="dashNodeRanges">${[[1,'1天'],[7,'7天'],[30,'30天'],[9999,'全部']].map(([n,lb])=>`<button data-noderange="${n}" class="${dashNodeRange===n?'active':''}">${lb}</button>`).join('')}</div>
+        <span class="dn-range-hint">含今天与逾期节点</span>
+      </div>
+      <div id="dashNodeWrap">${dashNodeHTML()}</div>
     </div>
     <div>
       <div class="card" style="padding:20px 22px;margin-bottom:16px">
@@ -1812,9 +1943,10 @@ function dashHistoryHTML(all){
 }
 function refreshDash(){
   const ss=state.students.filter(s=>dashCat==='all'||catOf(s)===dashCat);
-  const t=$('#dashTableWrap'), r=$('#dashRemindWrap');
+  const t=$('#dashTableWrap'), r=$('#dashRemindWrap'), n=$('#dashNodeWrap');
   if(t) t.innerHTML=dashTableHTML(ss);
   if(r) r.innerHTML=dashRemindHTML(ss);
+  if(n) n.innerHTML=dashNodeHTML();
 }
 
 function renderStudents(){
@@ -3327,7 +3459,7 @@ function navigate(page){
   currentPage=page;
   $$('#nav .nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
   $('#pageTitle').textContent=PAGE_TITLES[page];
-  const r={dashboard:renderDashboard,students:renderStudents,rating:renderRating,reports:renderReports,
+  const r={dashboard:renderDashboard,students:renderStudents,calendar:renderCalendar,rating:renderRating,reports:renderReports,
     events:renderEvents,hours:renderHoursPage,coupons:renderCoupons,
     internal:()=>renderInternal('all'),qa:()=>renderInternal('qa'),performance:()=>renderInternal('performance'),
     ai:renderAI,integration:renderIntegration,rules:renderRules,starRules:renderStarRules};
@@ -3437,6 +3569,12 @@ document.addEventListener('click',e=>{
   const ep=e.target.closest('[data-editpromo]'); if(ep){openPromoEditor(ep.dataset.editpromo);return;}
   const dp=e.target.closest('[data-delpromo]'); if(dp){delPromo(dp.dataset.delpromo);return;}
   const pg=e.target.closest('[data-goto]'); if(pg){navigate(pg.dataset.goto);return;}
+  /* V23 课表月历：切月 / 点选某天 / 清除筛选 / 重置 / 直达学生档案课表 */
+  const cmo=e.target.closest('[data-calmonth]'); if(cmo){const v=cmo.dataset.calmonth;calMonthOffset=v==='0'?0:calMonthOffset+Number(v);calDay='';$('#content').innerHTML=renderCalendar();bindPage();return;}
+  const cdy=e.target.closest('[data-calday]'); if(cdy){const d=cdy.dataset.calday;calDay=calDay===d?'':d;$('#content').innerHTML=renderCalendar();bindPage();return;}
+  const ccl=e.target.closest('[data-calclear]'); if(ccl){calDay='';$('#content').innerHTML=renderCalendar();bindPage();return;}
+  const crs=e.target.closest('[data-calreset]'); if(crs){calQ='';calStudent='all';calOnlyPending=false;calMonthOffset=0;calDay='';$('#content').innerHTML=renderCalendar();bindPage();return;}
+  const cst=e.target.closest('[data-calstu]'); if(cst){openStudent(cst.dataset.calstu);saTab='schedule';saSub='records';rerenderSATab();return;}
   const pill=e.target.closest('.st-pill[data-task][data-stu]'); if(pill){
     const seq=['todo','doing','done','todo'],cur=taskStatus(pill.dataset.task,pill.dataset.stu);
     setTaskStatus(pill.dataset.task,pill.dataset.stu,seq[seq.indexOf(cur)+1]||'todo');
@@ -3514,6 +3652,7 @@ document.addEventListener('input',e=>{
   if(t.id==='hoursQ'){hoursQ=t.value;refreshHoursTables();return;}
   if(t.id==='dashSearch'){dashQ=t.value;refreshDash();return;}
   if(t.id==='remSearch'){remQ=t.value;refreshDash();return;}
+  if(t.id==='calSearch'){calQ=t.value;$('#content').innerHTML=renderCalendar();bindPage();const el=$('#calSearch');if(el){el.focus();try{el.setSelectionRange(el.value.length,el.value.length);}catch(_){}}return;}
   if(t.id==='ratingSearch'){filterRatingStudents(t.value);return;}
   if(t.id==='reportSearch'){filterReportStudents(t.value);return;}
   if(t.id==='compSearch'){compQ=t.value;$('#content').innerHTML=renderEvents();bindPage();$('#compSearch').focus();return;}
@@ -3566,6 +3705,11 @@ function bindPage(){
   if(currentPage==='dashboard'){
     $$('#dashCats button').forEach(b=>b.onclick=()=>{dashCat=b.dataset.cat;$('#content').innerHTML=renderDashboard();bindPage();});
     $$('#remRanges button').forEach(b=>b.onclick=()=>{remRange=+b.dataset.range;$('#content').innerHTML=renderDashboard();bindPage();});
+    $$('#dashNodeRanges button').forEach(b=>b.onclick=()=>{dashNodeRange=+b.dataset.noderange;$('#content').innerHTML=renderDashboard();bindPage();});
+  }
+  if(currentPage==='calendar'){
+    const cs=$('#calStudent'); if(cs)cs.onchange=e=>{calStudent=e.target.value;$('#content').innerHTML=renderCalendar();bindPage();};
+    const cp=$('#calOnlyPending'); if(cp)cp.onchange=e=>{calOnlyPending=e.target.checked;$('#content').innerHTML=renderCalendar();bindPage();};
   }
   if(currentPage==='students'){
     $('#stuSearch').oninput=renderStuRows;

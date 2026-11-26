@@ -53,16 +53,16 @@ assert(txt('#modalBody').includes('中学')||txt('#modalBody').includes('附中'
 click('#modalClose');
 console.log('✓ roster desensitization (avatar/school hidden until click)');
 
-/* 2. 课程进度 + 最近任务（原关键指标列） */
-click('#nav .nav-item[data-page="dashboard"]');
-const allTbl=txt('#dashTableWrap');
-assert(allTbl.includes('课程进度'),'dashboard shows course progress');
-assert(allTbl.includes('最近任务')&&doc.querySelector('#dashTableWrap .recent-task'),'dashboard shows recent task column');
+/* 2. 课程进度 + 最近任务（V23：总览看板表格撤下，学生档案表格继续承载） */
+click('#nav .nav-item[data-page="students"]');
+const allTbl=txt('#stuBody');
+assert(doc.querySelector('#stuBody .recent-task'),'roster shows recent task column');
 assert(allTbl.includes('81%')||allTbl.includes('/24')||allTbl.includes('/25'),'progress numbers present');
+click('#nav .nav-item[data-page="dashboard"]');
+assert(!doc.querySelector('#dashTableWrap'),'V23 dashboard roster table removed');
+assert(txt('#content').includes('近期赛事节点'),'V23 dashboard shows upcoming competition nodes');
 click('#dashCats button[data-cat="project"]');
-const projTbl=txt('#dashTableWrap');
-assert(projTbl.includes('作业文档')&&projTbl.includes('下次课作业'),'project dashboard shows docs + next homework');
-assert(!projTbl.includes('模考变化')&&!projTbl.includes('正确率'),'project dashboard hides score/accuracy');
+assert(doc.querySelector('#dashCats button[data-cat="project"].active'),'V23 category tabs still switch KPI scope');
 click('#dashCats button[data-cat="all"]');
 console.log('✓ course progress + recent task replaces key metric');
 
@@ -76,11 +76,11 @@ const rem1=txt('#dashRemindWrap');
 click('#remRanges button[data-range="9999"]');
 const remAll=txt('#dashRemindWrap');
 assert(remAll.length>=rem1.length,'all range >= 1-day range');
-// 提醒搜索独立，不影响学生表
-const beforeStu=txt('#dashTableWrap');
+// 提醒搜索独立，不影响近期赛事节点
+const beforeNode=txt('#dashNodeWrap');
 setVal('#remSearch','王梓涵');
 assert(txt('#dashRemindWrap').includes('王梓涵'),'reminder search works');
-assert(txt('#dashTableWrap')===beforeStu,'reminder search does not filter student table');
+assert(txt('#dashNodeWrap')===beforeNode,'reminder search does not filter competition nodes');
 setVal('#remSearch','');
 console.log('✓ reminder time ranges + independent search');
 
@@ -179,7 +179,7 @@ assert(m&&Math.round(m[1]/m[2]*100)===+m[3],'attendance rate consistent with cou
 console.log('✓ parent-facing report + no target + score line embedding');
 
 /* 8. 全部页面可渲染 */
-for(const p of ['dashboard','students','rating','reports','events','ai','integration','rules','starRules']){
+for(const p of ['dashboard','students','calendar','rating','reports','events','ai','integration','rules','starRules']){
   try{ click(`#nav .nav-item[data-page="${p}"]`); assert(txt('#pageTitle').length>0,p+' title'); }
   catch(e){ errors.push('nav '+p+': '+e.message); }
 }
@@ -282,15 +282,12 @@ console.log('✓ ClassIn style + class naming + schedule layout + archive inputs
 /* 12. V4：看板次数口径 / 双搜索框 / 近期任务按项目统计 */
 const css=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
 assert(W.eval('typeof countBar==="function" && typeof attPair==="function" && typeof hwPair==="function"'),'V4 count helpers exist');
+click('#nav .nav-item[data-page="students"]');
+const v4Dash=txt('#stuBody');
+assert(/\d+\/\d+/.test(v4Dash),'V4 roster shows done/total fractions');
+const v4Row=doc.querySelector('#stuBody tr');
+assert(v4Row&&v4Row.querySelector('.person-name'),'V4 roster row keeps person cell');
 click('#nav .nav-item[data-page="dashboard"]');
-const v4Dash=txt('#dashTableWrap');
-assert(v4Dash.includes('已到/已上')&&v4Dash.includes('完成/总数'),'V4 dashboard headers show count wording');
-assert(/\d+\/\d+/.test(v4Dash),'V4 dashboard shows done/total fractions');
-const v4Row=doc.querySelector('#dashTableWrap tbody tr');
-assert(v4Row&&/\d+\/\d+/.test(v4Row.children[3].textContent)&&/\d+\/\d+/.test(v4Row.children[4].textContent),'V4 attendance + homework cells are fractions');
-const stu0=v4Row.querySelector('.person-name').textContent.trim();
-const prog0=v4Row.querySelector('.person-sub').textContent.split('·')[0].trim();
-const mgr0=doc.querySelector('.mgr-card tbody tr td:nth-child(2) b').textContent.trim();
 assert(txt('.dash-total').includes('已到课次')&&txt('.dash-total').includes('作业已完成'),'V4 dashboard summary uses counts');
 assert(/\.dash-view \.prog\{width:34px/.test(css),'V4 dashboard progress bars shortened');
 assert(/\.dash-view \.person-name\{white-space:nowrap/.test(css),'V4 student name kept on one line');
@@ -323,7 +320,7 @@ const css5=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
 assert(W.eval('typeof compareStudents==="function" && typeof managerStats==="function"'),'V5 sort + manager stats helpers exist');
 /* ① 看板：去学管列、排序、学管服务数据面板 + 导出 */
 click('#nav .nav-item[data-page="dashboard"]');
-assert(!txt('#dashTableWrap thead').includes('学管'),'V5 dashboard manager column removed');
+assert(!doc.querySelector('#dashTableWrap'),'V23 dashboard roster table removed (V5 manager-column assertion retired)');
 assert(doc.querySelector('.mgr-card'),'V5 manager service panel exists');
 const mgrHead=txt('.mgr-card thead');
 assert(mgrHead.includes('当前服务人数')&&mgrHead.includes('当月新签学生数')&&mgrHead.includes('当月结项学生数'),'V5 panel has 3 metrics');
@@ -405,10 +402,11 @@ W.eval('openAggregateNames("报名跟进")');
 assert(txt('#modalTitle').includes('待完成名单')&&doc.querySelectorAll('#modalBody .list-row').length>0,'V5.1 aggregate name list opens with students');
 assert(doc.querySelector('#modalBody [data-aggdone]'),'V5.1 aggregate list can mark students done');
 click('#modalClose');
-/* 总览仍保持学生粒度 */
-click('#nav .nav-item[data-page="dashboard"]');
-assert(doc.querySelector('#dashTableWrap .recent-task')&&txt('#dashRemindWrap').length>0,'V5.1 dashboard tasks still student-level (unchanged)');
+/* 学生粒度任务仍在学生档案表格（V23：总览看板改为赛事节点） */
+click('#nav .nav-item[data-page="students"]');
+assert(doc.querySelector('#stuBody .recent-task')&&txt('#stuBody').length>0,'V5.1 roster keeps student-level recent task column');
 /* ④ 课时统计面板（V5.2 起迁到工作区独立板块） */
+click('#nav .nav-item[data-page="dashboard"]');
 assert(!doc.querySelector('#content .hours-card'),'V5.2 hours panel no longer on dashboard');
 click('#nav .nav-item[data-page="hours"]');
 assert(txt('#pageTitle')==='课时统计'&&txt('#content').includes('课时统计')&&doc.querySelector('.hours-card'),'V5.1/V5.2 hours panel lives in its own workspace page');
@@ -1045,8 +1043,8 @@ click('#modalClose');
 click('#stuBody [data-jump="tasks"]');
 assert(doc.querySelector('#saTabs [data-satab="tasks"].active'),'V20 最近任务 jumps to 任务清单 tab');
 click('#modalClose');
-click('#nav .nav-item[data-page="dashboard"]');
-assert(doc.querySelectorAll('#dashTableWrap [data-jump]').length>=3,'V20 dashboard table cells also jump');
+click('#nav .nav-item[data-page="students"]');
+assert(doc.querySelectorAll('#stuBody [data-jump]').length>=3,'V20 roster table cells jump');
 click('#nav .nav-item[data-page="events"]');
 const dec20=doc.querySelector('#eventViewTabs [data-eview="decode"]'); if(dec20)dec20.click();
 const gm20=doc.querySelector('[data-goto-memo]');
@@ -1123,12 +1121,12 @@ assert(/const \[ad,at\]=attPair\(s\), \[hd,ht\]=hwPair\(s\)/.test(app21),'V21 de
 console.log('✓ V21 multi-country competition websites + unified attendance/homework data source');
 
 /* ===== V22：出勤/作业以学生档案真实记录为准（与课程进度同源，可逐条核对） ===== */
-click('#nav .nav-item[data-page="dashboard"]');
-const dash22=doc.querySelector('#content tbody tr').textContent;
+click('#nav .nav-item[data-page="students"]');
+const dash22=doc.querySelector('#stuBody tr').textContent;
 assert(dash22.includes('2/24'),'V22 course progress stays 2/24 (real records)');
-assert(/2\/2/.test(dash22),'V22 dashboard attendance shows real-record count (2/2)');
 const gz22=getState11().students.find(x=>x.name==='高梓涵');
 assert(W.eval('attPair(JSON.parse('+JSON.stringify(JSON.stringify(gz22))+')).join("/")')==='2/2','V22 attPair derives from schedule/consume real records');
+assert(W.eval('attFrac(JSON.parse('+JSON.stringify(JSON.stringify(gz22))+'))')==='2/2','V22 attendance fraction rendered from real records');
 assert(W.eval('hwPair(JSON.parse('+JSON.stringify(JSON.stringify(gz22))+')).join("/")')==='0/2','V22 hwPair derives from archived homework files');
 const wz22=getState11().students.find(x=>x.name==='王梓涵');
 assert(wz22.consume.filter(r=>/未出勤/.test(r.attendance||'')&&!/不扣课时/.test(r.attendance||'')).length===2,'V22 absent consume records seeded for consecAbsent students');
@@ -1143,6 +1141,61 @@ click('#nav .nav-item[data-page="rating"]');
 const tip22=doc.querySelector('.rn-score-tip');
 if(tip22)assert(/缺勤 \d+ 次 \/ 已结束课节 \d+/.test(tip22.textContent)&&/作业完成 \d+ 次 \/ 总作业次数 \d+/.test(tip22.textContent),'V22 rating tooltip uses real-record counts');
 console.log('✓ V22 attendance/homework now derive from real archive records (schedule/consume/homework)');
+
+/* ===== V23：总览近期赛事节点 + 课表月历（全部/指定学生可搜索） ===== */
+click('#nav .nav-item[data-page="dashboard"]');
+assert(!doc.querySelector('#dashTableWrap'),'V23 dashboard roster table removed');
+assert(!txt('#content').includes('点击行查看档案'),'V23 dashboard roster hint removed');
+assert(txt('#content').includes('近期赛事节点'),'V23 upcoming competition nodes card present');
+assert(doc.querySelectorAll('#dashNodeRanges button').length===4,'V23 four node ranges');
+assert(txt('#dashNodeRanges').includes('1天')&&txt('#dashNodeRanges').includes('7天')&&txt('#dashNodeRanges').includes('30天'),'V23 node ranges 1/7/30');
+click('#dashNodeRanges button[data-noderange="9999"]');
+const nodeAll=txt('#dashNodeWrap');
+click('#dashNodeRanges button[data-noderange="1"]');
+const node1=txt('#dashNodeWrap');
+assert(nodeAll.length>=node1.length,'V23 all range shows no fewer nodes than 1-day range');
+assert(nodeAll.includes('AMC10')||nodeAll.includes('CTB')||nodeAll.includes('BPA'),'V23 node list includes competition programs');
+click('#dashNodeRanges button[data-noderange="9999"]');
+setVal('#dashSearch','CTB');
+assert(txt('#dashNodeWrap').includes('CTB')&&!txt('#dashNodeWrap').includes('AMC10'),'V23 dashboard search filters competition nodes');
+setVal('#dashSearch','');
+click('#dashNodeRanges button[data-noderange="7"]');
+/* 课表月历 */
+click('#nav .nav-item[data-page="calendar"]');
+assert(txt('#pageTitle')==='课表月历','V23 calendar page title');
+assert(doc.querySelector('#calSearch')&&doc.querySelector('#calStudent')&&doc.querySelector('#calOnlyPending'),'V23 calendar search / student select / pending switch');
+assert(doc.querySelectorAll('#calStudent option').length===getState11().students.length+1,'V23 student select has all students + all option');
+assert(doc.querySelectorAll('#calGrid .cal-cell').length>=28,'V23 calendar grid renders month cells');
+assert(doc.querySelectorAll('#calGrid .cal-chip').length>0,'V23 calendar shows lesson chips');
+assert(doc.querySelector('#calSide .cal-lesson'),'V23 calendar side list shows lessons');
+const calAllCnt=doc.querySelectorAll('#calSide .cal-lesson').length;
+/* 指定学生 */
+const firstSid=getState11().students[0].id;
+const calSel=doc.querySelector('#calStudent'); calSel.value=firstSid; calSel.dispatchEvent(new window.Event('change',{bubbles:true}));
+const oneNames=Array.from(doc.querySelectorAll('#calSide .cal-l-stu')).map(b=>b.textContent.trim());
+assert(oneNames.length>0&&oneNames.every(n=>n===getState11().students[0].name),'V23 student select shows only that student classes');
+/* 搜索框空态 */
+setVal('#calSearch','zzz-no-match');
+assert(txt('#calSide').includes('暂无课程'),'V23 calendar search empty state');
+setVal('#calSearch','');
+/* 重置 + 全部学生 */
+click('[data-calreset]');
+assert(doc.querySelector('#calStudent').value==='all','V23 reset restores all students');
+assert(doc.querySelectorAll('#calSide .cal-lesson').length===calAllCnt,'V23 reset restores full lesson list');
+/* 切月 / 点选某天 */
+const monthBefore=txt('.cal-month-nav b');
+click('[data-calmonth="1"]');
+assert(txt('.cal-month-nav b')!==monthBefore,'V23 month navigation changes month');
+click('[data-calmonth="0"]');
+assert(txt('.cal-month-nav b')===monthBefore,'V23 back to this month');
+const dayCell=doc.querySelector('#calGrid .cal-cell.has[data-calday]');
+if(dayCell){dayCell.click();assert(doc.querySelector('[data-calclear]'),'V23 clicking a day switches side list to that day');click('[data-calclear]');}
+/* 点击学生名直达档案课表 */
+const stuBtn=doc.querySelector('#calSide .cal-l-stu');
+if(stuBtn){stuBtn.click();assert(doc.querySelector('#saTabs [data-satab="schedule"].active'),'V23 lesson student opens archive schedule tab');click('#modalClose');}
+const css23=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
+assert(/\.cal-grid\{/.test(css23)&&/\.dn-row\{/.test(css23),'V23 CSS for node list + calendar grid present');
+console.log('✓ V23 upcoming competition nodes + searchable schedule calendar');
 
 console.log('\n===== ERRORS ('+errors.length+') =====');
 errors.forEach(e=>console.log('✗',e));
