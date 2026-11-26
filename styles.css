@@ -1555,13 +1555,16 @@ select{padding-right:30px;appearance:none;background-image:url("data:image/svg+x
 /* 评分列：分数 + 星星，悬停弹出具体评级依据卡片 */
 .rn-card .im-table-wrap{overflow:visible}
 @media(max-width:1100px){.rn-card .im-table-wrap{overflow-x:auto}}
-.rn-score{position:relative;display:inline-flex;align-items:baseline;gap:7px;cursor:help;white-space:nowrap}
+.rn-score{position:relative;display:inline-flex;align-items:baseline;gap:7px;white-space:nowrap}
 .rn-score b{font-size:17px;font-weight:800;color:#0b6c46;font-variant-numeric:tabular-nums;line-height:1}
 .rn-score small{font-size:10.5px;color:var(--ink3);font-weight:600}
-.rn-score-stars{font-size:12px;letter-spacing:2px;color:#f2a93b;text-shadow:0 1px 0 rgba(0,0,0,.04)}
+/* V18：星星是唯一依据入口 —— 点击打开弹窗，悬停预览次数口径 */
+.rn-score-stars{border:none;background:transparent;padding:0 2px;font-family:inherit;font-size:12px;letter-spacing:2px;color:#f2a93b;line-height:1;cursor:pointer;text-shadow:0 1px 0 rgba(0,0,0,.04);transition:transform .15s,color .15s}
+.rn-score-stars:hover,.rn-score-stars:focus{color:#e08b12;transform:scale(1.15);outline:none}
 .rn-score-tip{position:absolute;z-index:60;left:0;top:calc(100% + 9px);width:290px;display:none;background:#fff;border:1px solid #dbe6e0;border-radius:10px;box-shadow:0 10px 28px rgba(16,60,42,.16);padding:12px 14px;text-align:left;font-style:normal;white-space:normal;cursor:default}
 .rn-score-tip:before{content:'';position:absolute;top:-5px;left:18px;width:9px;height:9px;background:#fff;border-left:1px solid #dbe6e0;border-top:1px solid #dbe6e0;transform:rotate(45deg)}
-.rn-score:hover .rn-score-tip,.rn-score:focus .rn-score-tip{display:block}
+.rn-score-stars:hover + .rn-score-tip,.rn-score-stars:focus + .rn-score-tip{display:block}
 .rn-score-tip b{display:block;font-size:11.5px;color:#0b6c46;margin-bottom:7px}
 .rn-score-tip span{display:block;font-size:11px;color:#4a5550;line-height:1.8}
+.rn-score-tip .rn-score-key{font-size:12px;font-weight:700;color:#1f2d28;background:#f3faf6;border-radius:5px;padding:3px 7px;margin-bottom:4px}
 .rn-score-tip em{display:block;font-style:normal;font-size:10.5px;color:#8b9591;line-height:1.7;margin-top:7px;padding-top:8px;border-top:1px dashed var(--line2);overflow-wrap:anywhere}

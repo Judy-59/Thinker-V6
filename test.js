@@ -536,7 +536,7 @@ assert(doc.querySelector('.rn-card')&&txt('.rn-card').includes('评级通知'),'
 assert(txt('.rn-card').includes('评级依据')&&doc.querySelectorAll('.rn-tbl tbody tr').length>0,'V6 rating notice rows + basis column');
 assert(doc.querySelector('#noticeFilter [data-nf="unread"]'),'V6 unread notice filter');
 click('.rn-tbl [data-rn-detail]');
-assert(txt('#modalTitle').includes('评级依据')&&txt('#modalBody').includes('总分')&&txt('#modalBody').includes('出勤率')&&txt('#modalBody').includes('系统评级依据'),'V15 rating basis modal shows 总分 + metrics + reason');
+assert(txt('#modalTitle').includes('评级依据')&&txt('#modalBody').includes('总分')&&txt('#modalBody').includes('缺勤')&&txt('#modalBody').includes('作业完成')&&txt('#modalBody').includes('系统评级依据'),'V18 rating basis modal shows 总分 + count-based metrics + reason');
 click('#modalClose');
 const rnId6=doc.querySelector('[data-rn-read]')?.dataset.rnRead;
 assert(rnId6,'V6 unread notice has mark-read button');
@@ -983,10 +983,12 @@ assert(rnHead17.includes('评分')&&!rnHead17.includes('评级依据摘要'),'V1
 const score17=doc.querySelector('.rn-tbl .rn-score');
 assert(score17,'V17 score cell rendered');
 assert(score17.querySelector('b')&&/^\d+$/.test(score17.querySelector('b').textContent.trim()),'V17 score shows numeric total');
-assert(score17.querySelector('.rn-score-stars'),'V17 score shows stars');
-assert(score17.getAttribute('title')&&score17.getAttribute('title').includes('总分')&&score17.getAttribute('title').includes('出勤'),'V17 score hover title contains basis');
+const star17=score17.querySelector('.rn-score-stars');
+assert(star17&&star17.tagName==='BUTTON'&&star17.dataset.rnBasis,'V18 stars are the only clickable basis entry');
+assert(!score17.getAttribute('title'),'V18 score number no longer triggers basis');
+assert(star17.getAttribute('title')&&star17.getAttribute('title').includes('依据'),'V18 stars hint click-to-view basis');
 const tip17=doc.querySelector('.rn-score-tip');
-assert(tip17&&tip17.textContent.includes('评分依据')&&tip17.textContent.includes('连续缺课'),'V17 tooltip card lists basis details');
+assert(tip17&&tip17.textContent.includes('评分依据')&&tip17.textContent.includes('缺勤')&&tip17.textContent.includes('已结束课节')&&tip17.textContent.includes('作业完成')&&tip17.textContent.includes('总作业次数'),'V18 tooltip lists count-based absences / lessons / homework');
 assert(!txt('.rn-card').includes('评级依据摘要'),'V17 old summary wording gone');
 /* 降星卡片：无流转提示文字、右侧居中收紧 */
 assert(doc.querySelectorAll('.dm-ops-hint').length===0,'V17 demotion hint text removed');
@@ -997,6 +999,23 @@ assert(/\.dm-side\{justify-content:center/.test(css17)&&/\.dm-main{justify-conte
 /* 星级管理页头说明删除 */
 assert(!txt('#content').includes('聚焦评级治理'),'V17 rating page-desc removed');
 console.log('✓ V17 score column with hover basis + demotion hint cleanup + page-desc removal');
+
+/* 24. V18：依据入口只在星星；依据内容改为「缺勤次数/已结束课节」「作业完成次数/总作业次数」 */
+click('#nav .nav-item[data-page="rating"]');
+const starBtn18=doc.querySelector('.rn-tbl .rn-score-stars');
+assert(starBtn18,'V18 star button exists in score cell');
+starBtn18.click();
+const body18=txt('#modalBody');
+assert(txt('#modalTitle').includes('评级依据'),'V18 clicking stars opens basis modal');
+assert(body18.includes('缺勤')&&body18.includes('已结束课节')&&body18.includes('作业完成')&&body18.includes('总作业次数'),'V18 basis uses count-based wording');
+assert(/缺勤\s*\d+\s*次\s*\/\s*已结束课节\s*\d+/.test(body18),'V18 absence / finished-lesson counts are numeric');
+assert(/作业完成\s*\d+\s*次\s*\/\s*总作业次数\s*\d+/.test(body18),'V18 homework completed / total counts are numeric');
+assert(!body18.includes('出勤率')&&!body18.includes('作业按时率'),'V18 percentage-only wording removed from basis');
+click('#modalClose');
+const css18=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
+assert(/\.rn-score-stars\{[^}]*cursor:pointer/.test(css18),'V18 stars are clickable');
+assert(/\.rn-score-stars:hover \+ \.rn-score-tip/.test(css18)&&!/\.rn-score:hover \.rn-score-tip/.test(css18),'V18 tooltip bound to stars only, not the score number');
+console.log('✓ V18 star-only basis entry + count-based absence/lesson/homework wording');
 
 console.log('\n===== ERRORS ('+errors.length+') =====');
 errors.forEach(e=>console.log('✗',e));

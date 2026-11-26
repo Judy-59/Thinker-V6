@@ -566,12 +566,16 @@ let qaMgr='all', qaQ='', perfMgr='all';
 
 function starMetrics(s){
   const m=metricsOf(s), ev=evalOf(s);
+  const [ad,at]=attPair(s), [hd,ht]=hwPair(s);
   return {attendance:m.attendance,homework:m.homework,initiative:m.initiative,parent:m.parent,
-    consecAbsent:m.consecAbsent,total:ev.total,suggested:ev.suggested};
+    consecAbsent:m.consecAbsent,total:ev.total,suggested:ev.suggested,
+    /* V18：评分依据直接用教务次数口径，不再只报百分比 */
+    absent:Math.max(0,at-ad),endedLessons:at,attDone:ad,attTotal:at,hwDone:hd,hwTotal:ht};
 }
 function starReasonText(s){
   const m=metricsOf(s), ev=evalOf(s);
-  return `总分 ${ev.total} 分 → ${ev.suggested} 星档；出勤 ${m.attendance}%、作业按时 ${m.homework}%、主动性「${m.initiative}」、家长响应「${m.parent}」、连续缺课 ${m.consecAbsent} 次。命中依据：${ev.reasons.join('；')}`;
+  const [ad,at]=attPair(s), [hd,ht]=hwPair(s);
+  return `总分 ${ev.total} 分 → ${ev.suggested} 星档；缺勤 ${Math.max(0,at-ad)} 次 / 已结束课节 ${at}；作业完成 ${hd} 次 / 总作业次数 ${ht}；主动性「${m.initiative}」、家长响应「${m.parent}」、连续缺课 ${m.consecAbsent} 次。命中依据：${ev.reasons.join('；')}`;
 }
 function createRatingNotice(s,fromStar,toStar,kind){
   if(!Array.isArray(state.ratingNotices))state.ratingNotices=[];
@@ -847,6 +851,13 @@ function load(){
     data.commTypeMemory=[...new Set([...preset,...hist])];
   }
   state=data;
+  /* V18：评分依据统一为次数口径 —— 历史通知按当前学生教务明细重算指标与依据文本 */
+  (data.ratingNotices||[]).forEach(n=>{
+    const s=(data.students||[]).find(x=>x.id===n.studentId);
+    if(!s)return;
+    n.metrics=starMetrics(s);
+    n.reason=starReasonText(s);
+  });
   seedStarGovernance();     // 演示通知与各阶段审批工单（幂等）
   refreshAllStars();        // V6 星级引擎：升星即时生效，降星只生成工单
   if(!state.taskDoneAt) state.taskDoneAt=makeTaskDoneAt();
@@ -1122,19 +1133,14 @@ function renderRatingNoticeSection(){
   const list=all.filter(n=>noticeFilter==='all'||(noticeFilter==='unread'&&!n.read));
   const rows=list.slice(0,8).map(n=>{
     const mt=n.metrics||{};
-    /* V17：评分列 = 分数 + 星星，悬停分数展示具体评级依据（title 兜底 + 卡片式 tooltip） */
+    /* V18：分数纯展示；依据入口只在星星上 —— 点击打开完整依据弹窗，悬停可快速预览次数口径 */
     const stars='★★★'.slice(0,n.star||0);
-    const tip=[`总分 ${mt.total??'—'} / 100 · 建议 ${mt.suggested??'—'} 星档`,
-      `出勤率 ${mt.attendance??'—'}% · 作业按时率 ${mt.homework??'—'}%`,
-      `学生主动性「${mt.initiative||'—'}」 · 家长响应「${mt.parent||'—'}」`,
-      `连续缺课 ${mt.consecAbsent??'—'} 次`,
-      n.reason||''].filter(Boolean).join('\n');
     return `<tr>
     <td><b>${saEsc(n.name)}</b><div class="im-sub">${saEsc(n.program)}</div></td>
     <td>${saEsc(n.manager)}</td>
     <td><span class="tag blue">${saEsc(n.kind)}</span> ${starBadge(n.star)}</td>
-    <td class="rn-score-cell"><span class="rn-score" title="${saEsc(tip)}"><b>${mt.total??'—'}</b><small>分</small><span class="rn-score-stars">${stars||'☆'}</span>
-      <i class="rn-score-tip"><b>评分依据</b><span>总分 ${mt.total??'—'} / 100 · 建议 ${mt.suggested??'—'} 星档</span><span>出勤率 ${mt.attendance??'—'}% · 作业按时率 ${mt.homework??'—'}%</span><span>学生主动性「${mt.initiative||'—'}」 · 家长响应「${mt.parent||'—'}」</span><span>连续缺课 ${mt.consecAbsent??'—'} 次</span><em>${saEsc(n.reason||'')}</em></i></span></td>
+    <td class="rn-score-cell"><span class="rn-score"><b>${mt.total??'—'}</b><small>分</small><button class="rn-score-stars" data-rn-basis="${saEsc(n.id)}" title="点击查看评分依据">${stars||'☆'}</button>
+      <i class="rn-score-tip"><b>评分依据</b><span class="rn-score-key">缺勤 ${mt.absent??'—'} 次 / 已结束课节 ${mt.endedLessons??'—'}</span><span class="rn-score-key">作业完成 ${mt.hwDone??'—'} 次 / 总作业次数 ${mt.hwTotal??'—'}</span><span>总分 ${mt.total??'—'} / 100 · 建议 ${mt.suggested??'—'} 星档</span><span>主动性「${mt.initiative||'—'}」 · 家长响应「${mt.parent||'—'}」 · 连续缺课 ${mt.consecAbsent??'—'} 次</span><em>${saEsc(n.reason||'')}</em></i></span></td>
     <td>${fmtDate(n.date)}</td>
     <td>${n.read?'<span class="tag soft">已读</span>':'<span class="tag amber">未读 · 待告知</span>'}</td>
     <td class="im-ops"><button class="btn btn-ghost btn-sm" data-rn-detail="${saEsc(n.id)}">评级依据 →</button>${n.read?'':`<button class="btn btn-ghost btn-sm" data-rn-read="${saEsc(n.id)}">标记已读</button>`}</td>
@@ -1244,8 +1250,8 @@ function openNoticeDetail(id){
       <div>评级结果 <b>${saEsc(n.kind)}</b> ${starBadge(n.star)}　通知日期 ${fmtDate(n.date)}</div></div>
     <div class="dm-detail-grid">
       <div><span>总分</span><b>${m.total??'—'} / 100</b></div>
-      <div><span>出勤率</span><b>${m.attendance??'—'}%</b></div>
-      <div><span>作业按时率</span><b>${m.homework??'—'}%</b></div>
+      <div><span>缺勤 / 已结束课节</span><b>${m.absent??'—'} 次 / ${m.endedLessons??'—'} 节</b></div>
+      <div><span>作业完成 / 总作业次数</span><b>${m.hwDone??'—'} / ${m.hwTotal??'—'} 次</b></div>
       <div><span>学生主动性</span><b>${saEsc(m.initiative||'—')}</b></div>
       <div><span>家长响应</span><b>${saEsc(m.parent||'—')}</b></div>
       <div><span>连续缺课</span><b>${m.consecAbsent??'—'} 次</b></div>
@@ -3261,6 +3267,7 @@ document.addEventListener('click',e=>{
   const nfb=e.target.closest('#noticeFilter [data-nf]'); if(nfb){noticeFilter=nfb.dataset.nf;dmRerender();return;}
   const rb=e.target.closest('#starRole [data-role]'); if(rb){starRole=rb.dataset.role;dmRerender();return;}
   const nrd=e.target.closest('[data-rn-detail]'); if(nrd){openNoticeDetail(nrd.dataset.rnDetail);return;}
+  const nrb=e.target.closest('[data-rn-basis]'); if(nrb){openNoticeDetail(nrb.dataset.rnBasis);return;}
   const nrr=e.target.closest('[data-rn-read]'); if(nrr){markNoticeRead(nrr.dataset.rnRead);return;}
   const dmp=e.target.closest('[data-dm-plan]'); if(dmp){openDmPlan(dmp.dataset.dmPlan);return;}
   const dmr=e.target.closest('[data-dm-review]'); if(dmr){openDmReview(dmr.dataset.dmReview);return;}
