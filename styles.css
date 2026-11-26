@@ -1083,12 +1083,6 @@ body{background:var(--bg);background-image:none}
 .im-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .rn-card .hint,.dm-card .hint,.qa-card .hint,.pf-card .hint{font-size:11px;color:var(--ink3);font-weight:400}
 /* 降星审批 */
-.dm-stats{display:grid;grid-template-columns:repeat(5,minmax(88px,1fr));gap:10px;margin-bottom:14px}
-.dm-stats>div{background:#f7faf8;border:1px solid var(--line);border-radius:9px;padding:10px 12px}
-.dm-stats span{display:block;font-size:11px;color:var(--ink3)}
-.dm-stats b{display:block;font-size:21px;color:#1f2d28;margin-top:3px;font-variant-numeric:tabular-nums}
-.dm-stats .dm-stats-note{grid-column:1/-1;background:#eef9f3;border-color:#dcefe5;font-size:11.5px;color:var(--ink2);padding:8px 12px}
-.dm-stats .dm-stats-note b{display:inline;font-size:12px;color:#117a53;margin:0}
 .dm-list{display:flex;flex-direction:column;gap:10px}
 .dm-row{display:grid;grid-template-columns:1fr 268px;gap:20px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:15px 16px;background:#fff}
 .dm-row:hover{border-color:#b9e5d1}

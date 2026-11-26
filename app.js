@@ -1159,7 +1159,6 @@ function dmFlowHTML(d){
 }
 function renderDemotionSection(){
   const all=state.demotions||[];
-  const cnt=k=>all.filter(d=>d.status===k).length;
   const pill=(t,c)=>`<span class="dm-state st-${c}">${t}</span>`;
   const rows=all.slice(0,10).map(d=>{
     const st=DM_STATUS[d.status]||DM_STATUS.plan, stage=DM_STAGE[d.status]||DM_STAGE.plan;
@@ -1223,13 +1222,6 @@ function renderDemotionSection(){
   return `<div class="card im-card dm-card">
     <div class="sec-head"><div class="sec-title">降星审批 <span class="hint">触发不直接降 · 学管计划 → 主管确认动作 → 学管写执行反馈 → 主管确认是否降星</span></div>
       <div class="seg mini" id="starRole"><button data-role="manager" class="${starRole==='manager'?'active':''}">学管视角</button><button data-role="supervisor" class="${starRole==='supervisor'?'active':''}">主管视角</button></div></div>
-    <div class="dm-stats">
-      <div><span>待写计划</span><b>${cnt('plan')}</b></div>
-      <div><span>待确认动作</span><b>${cnt('review')}</b></div>
-      <div><span>待执行反馈</span><b>${cnt('feedback')}</b></div>
-      <div><span>待确认降星</span><b>${cnt('decide')}</b></div>
-      <div class="dm-stats-note">当前视角 <b>${starRole==='manager'?'学管':'主管'}</b> · 主管确认降星前学生星级保持不变</div>
-    </div>
     <div class="dm-list">${rows}</div>
     ${all.length>10?`<div class="list-foot"><span>显示前 10 条 · 共 ${all.length} 条工单</span></div>`:''}
   </div>`;

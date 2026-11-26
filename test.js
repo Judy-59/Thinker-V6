@@ -1017,6 +1017,17 @@ assert(/\.rn-score-stars\{[^}]*cursor:pointer/.test(css18),'V18 stars are clicka
 assert(/\.rn-score-stars:hover \+ \.rn-score-tip/.test(css18)&&!/\.rn-score:hover \.rn-score-tip/.test(css18),'V18 tooltip bound to stars only, not the score number');
 console.log('✓ V18 star-only basis entry + count-based absence/lesson/homework wording');
 
+/* 25. V19：删除降星审批四个统计小卡片 */
+click('#nav .nav-item[data-page="rating"]');
+assert(!doc.querySelector('.dm-stats'),'V19 demotion stats card block removed');
+assert(!doc.querySelector('.dm-stats-note')&&!txt('.dm-card').includes('当前视角'),'V19 stats note removed');
+assert(doc.querySelectorAll('.dm-list .dm-row').length>0,'V19 demotion cards still render below title');
+const css19=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
+const js19=fs.readFileSync(path.join(dir,'app.js'),'utf8');
+assert(!/\.dm-stats\{/.test(css19)&&!/\.dm-stats-note\{/.test(css19),'V19 dead stats CSS removed');
+assert(!/const cnt=k=>all\.filter/.test(js19),'V19 dead cnt helper removed');
+console.log('✓ V19 demotion stats cards removed');
+
 console.log('\n===== ERRORS ('+errors.length+') =====');
 errors.forEach(e=>console.log('✗',e));
 if(!errors.length) console.log('ALL CHECKS PASSED');
