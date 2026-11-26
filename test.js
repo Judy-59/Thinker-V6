@@ -976,6 +976,28 @@ assert(doc.querySelectorAll('.dm-side-head').length>0&&doc.querySelectorAll('.dm
 assert(/\.dm-action\.act-green/.test(css16)&&/\.mgr-group\.g1/.test(css16),'V16 stage-action and group styles exist');
 console.log('✓ V16 manager groups + full dates + demotion card visual hierarchy');
 
+/* 23. V17：评分列(分数+星星+悬停依据) / 降星卡片删流转提示收紧留白 / 星级管理说明删除 */
+click('#nav .nav-item[data-page="rating"]');
+const rnHead17=txt('.rn-tbl thead');
+assert(rnHead17.includes('评分')&&!rnHead17.includes('评级依据摘要'),'V17 notice table header renamed to 评分');
+const score17=doc.querySelector('.rn-tbl .rn-score');
+assert(score17,'V17 score cell rendered');
+assert(score17.querySelector('b')&&/^\d+$/.test(score17.querySelector('b').textContent.trim()),'V17 score shows numeric total');
+assert(score17.querySelector('.rn-score-stars'),'V17 score shows stars');
+assert(score17.getAttribute('title')&&score17.getAttribute('title').includes('总分')&&score17.getAttribute('title').includes('出勤'),'V17 score hover title contains basis');
+const tip17=doc.querySelector('.rn-score-tip');
+assert(tip17&&tip17.textContent.includes('评分依据')&&tip17.textContent.includes('连续缺课'),'V17 tooltip card lists basis details');
+assert(!txt('.rn-card').includes('评级依据摘要'),'V17 old summary wording gone');
+/* 降星卡片：无流转提示文字、右侧居中收紧 */
+assert(doc.querySelectorAll('.dm-ops-hint').length===0,'V17 demotion hint text removed');
+assert(!fs.readFileSync(path.join(dir,'styles.css'),'utf8').includes('.dm-ops-hint'),'V17 hint CSS removed');
+const css17=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
+assert(!/\.dm-ops\{[^}]*margin-top:auto/.test(css17),'V17 ops no longer pushed to bottom');
+assert(/\.dm-side\{justify-content:center/.test(css17)&&/\.dm-main{justify-content:center/.test(css17),'V17 card columns vertically centered');
+/* 星级管理页头说明删除 */
+assert(!txt('#content').includes('聚焦评级治理'),'V17 rating page-desc removed');
+console.log('✓ V17 score column with hover basis + demotion hint cleanup + page-desc removal');
+
 console.log('\n===== ERRORS ('+errors.length+') =====');
 errors.forEach(e=>console.log('✗',e));
 if(!errors.length) console.log('ALL CHECKS PASSED');

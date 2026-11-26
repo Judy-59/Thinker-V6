@@ -552,13 +552,13 @@ const DM_STATUS={
 };
 /* 五步流程：触发（不直接降）→ 学管计划 → 主管确认执行动作 → 执行期到学管写反馈 → 主管确认是否降星 */
 const DM_STEPS=['触发降星','学管学习管理计划','主管确认执行动作','执行期到·学管写反馈','主管确认是否降星'];
-/* V16 视觉层级：每个阶段对应的头像色 / 状态标签 / 主操作按钮 */
+/* V16 视觉层级：每个阶段对应的头像色 / 状态标签 / 主操作按钮（V17 删除流转提示文字） */
 const DM_STAGE={
-  plan    :{avatar:'green',tone:'green',badge:'待写学习计划',      btn:'写学习计划',   hint:'提交后自动流转至「主管确认执行动作」'},
-  review  :{avatar:'blue', tone:'blue', badge:'待主管确认执行动作', btn:'确认执行动作', hint:'主管确认后进入执行期，等待学管反馈'},
-  feedback:{avatar:'blue', tone:'green', badge:'待执行反馈',        btn:'填写执行反馈', hint:'填写执行反馈后流转至「主管确认是否降星」'},
-  decide  :{avatar:'purple',tone:'purple',badge:'待确认降星',       btn:'确认是否降星', hint:'主管确认前学生星级保持不变'},
-  done    :{avatar:'gray', tone:'soft',  badge:'已结案',            btn:'查看流程',     hint:'工单已归档'}
+  plan    :{avatar:'green',tone:'green',badge:'待写学习计划',      btn:'写学习计划'},
+  review  :{avatar:'blue', tone:'blue', badge:'待主管确认执行动作', btn:'确认执行动作'},
+  feedback:{avatar:'blue', tone:'green', badge:'待执行反馈',        btn:'填写执行反馈'},
+  decide  :{avatar:'purple',tone:'purple',badge:'待确认降星',       btn:'确认是否降星'},
+  done    :{avatar:'gray', tone:'soft',  badge:'已结案',            btn:'查看流程'}
 };
 const DM_DAYS=[7,14,30];
 let starRole='manager', noticeFilter='all';
@@ -1120,20 +1120,30 @@ function renderRatingNoticeSection(){
   const all=state.ratingNotices||[];
   const unread=all.filter(n=>!n.read).length;
   const list=all.filter(n=>noticeFilter==='all'||(noticeFilter==='unread'&&!n.read));
-  const rows=list.slice(0,8).map(n=>`<tr>
+  const rows=list.slice(0,8).map(n=>{
+    const mt=n.metrics||{};
+    /* V17：评分列 = 分数 + 星星，悬停分数展示具体评级依据（title 兜底 + 卡片式 tooltip） */
+    const stars='★★★'.slice(0,n.star||0);
+    const tip=[`总分 ${mt.total??'—'} / 100 · 建议 ${mt.suggested??'—'} 星档`,
+      `出勤率 ${mt.attendance??'—'}% · 作业按时率 ${mt.homework??'—'}%`,
+      `学生主动性「${mt.initiative||'—'}」 · 家长响应「${mt.parent||'—'}」`,
+      `连续缺课 ${mt.consecAbsent??'—'} 次`,
+      n.reason||''].filter(Boolean).join('\n');
+    return `<tr>
     <td><b>${saEsc(n.name)}</b><div class="im-sub">${saEsc(n.program)}</div></td>
     <td>${saEsc(n.manager)}</td>
     <td><span class="tag blue">${saEsc(n.kind)}</span> ${starBadge(n.star)}</td>
-    <td class="im-reason" title="${saEsc(n.reason)}">${saEsc(trim2(n.reason,46))}</td>
+    <td class="rn-score-cell"><span class="rn-score" title="${saEsc(tip)}"><b>${mt.total??'—'}</b><small>分</small><span class="rn-score-stars">${stars||'☆'}</span>
+      <i class="rn-score-tip"><b>评分依据</b><span>总分 ${mt.total??'—'} / 100 · 建议 ${mt.suggested??'—'} 星档</span><span>出勤率 ${mt.attendance??'—'}% · 作业按时率 ${mt.homework??'—'}%</span><span>学生主动性「${mt.initiative||'—'}」 · 家长响应「${mt.parent||'—'}」</span><span>连续缺课 ${mt.consecAbsent??'—'} 次</span><em>${saEsc(n.reason||'')}</em></i></span></td>
     <td>${fmtDate(n.date)}</td>
     <td>${n.read?'<span class="tag soft">已读</span>':'<span class="tag amber">未读 · 待告知</span>'}</td>
     <td class="im-ops"><button class="btn btn-ghost btn-sm" data-rn-detail="${saEsc(n.id)}">评级依据 →</button>${n.read?'':`<button class="btn btn-ghost btn-sm" data-rn-read="${saEsc(n.id)}">标记已读</button>`}</td>
-  </tr>`).join('')||'<tr><td colspan="7" class="im-empty">当前筛选下暂无评级通知</td></tr>';
+  </tr>`}).join('')||'<tr><td colspan="7" class="im-empty">当前筛选下暂无评级通知</td></tr>';
   return `<div class="card im-card rn-card">
     <div class="sec-head"><div class="sec-title">评级通知 <span class="hint">新学生被评级后自动告知学管并说明评级依据</span></div>
       <div class="seg mini" id="noticeFilter"><button data-nf="all" class="${noticeFilter==='all'?'active':''}">全部 ${all.length}</button><button data-nf="unread" class="${noticeFilter==='unread'?'active':''}">未读 ${unread}</button></div></div>
     <div class="im-tip">${ICON.check(14)} <span>学生满 2 节课后系统首次定星、或星级上调时，自动向负责学管推送评级通知，附「总分 / 出勤 / 作业按时 / 主动性 / 家长响应 / 命中规则」评级依据；学管确认后标记已读。</span></div>
-    <div class="im-table-wrap"><table class="tbl rn-tbl"><thead><tr><th>学生</th><th>负责学管</th><th>评级结果</th><th>评级依据摘要</th><th>通知日期</th><th>告知状态</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="im-table-wrap"><table class="tbl rn-tbl"><thead><tr><th>学生</th><th>负责学管</th><th>评级结果</th><th>评分</th><th>通知日期</th><th>告知状态</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div>
     ${list.length>8?`<div class="list-foot"><span>最近显示 8 条 · 共 ${list.length} 条通知</span></div>`:''}
   </div>`;
 }
@@ -1202,7 +1212,6 @@ function renderDemotionSection(){
         <div class="dm-kv"><div><span>学员执行反馈</span><b>${saEsc(fbTxt)}</b></div>${s3}</div>
         <div class="dm-kv"><div><span>主管是否结案决定</span><b>${saEsc(decTxt)}</b></div>${s4}</div>
         <div class="dm-ops">${ops}<button class="btn btn-ghost btn-sm" data-dm-detail="${saEsc(d.id)}">流程 →</button></div>
-        <div class="dm-ops-hint">${stage.hint}</div>
       </div></div>`;
   }).join('')||'<div class="im-empty">当前无降星审批工单，所有学生星级稳定。</div>';
   return `<div class="card im-card dm-card">
@@ -1846,8 +1855,7 @@ function filterReportStudents(v){
 function renderRating(){
   /* V7 星级管理：仅保留「评级通知」与「降星审批」两个模块，前两个模块（评定对象 + 自动判定面板）不再显示 */
   return `
-  <div class="page-head"><div class="page-title">星级管理</div>
-    <div class="page-desc">聚焦评级治理：新评级 / 升星自动推送评级通知（含评级依据）；学生触及降星条件时不直接降星，而是明确列出缺勤次数、作业未交次数等具体条件，由学管据此写学习管理计划，经主管确认执行动作后再决定是否降星。</div></div>
+  <div class="page-head"><div class="page-title">星级管理</div></div>
   ${renderRatingNoticeSection()}
   ${renderDemotionSection()}`;
 }
