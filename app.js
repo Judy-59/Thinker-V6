@@ -1711,6 +1711,8 @@ function upcomingNodes(){
 function dashNodeList(){
   const q=dashQ.trim().toLowerCase();
   return upcomingNodes().filter(x=>{
+    /* V23.1：距今已过去超过 7 天的节点不再展示（保留 7 天内逾期 / 今天 / 未来节点） */
+    if(x.du < -7) return false;
     const inRange=dashNodeRange>=9999?true:x.du<=dashNodeRange;   // 含今天与逾期
     if(!inRange)return false;
     if(!q)return true;

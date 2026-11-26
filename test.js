@@ -1197,6 +1197,23 @@ const css23=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
 assert(/\.cal-grid\{/.test(css23)&&/\.dn-row\{/.test(css23),'V23 CSS for node list + calendar grid present');
 console.log('✓ V23 upcoming competition nodes + searchable schedule calendar');
 
+/* ===== V23.1：总览「近期赛事节点」剔除已过去超过 7 天的节点（其余模块不变） ===== */
+click('#nav .nav-item[data-page="dashboard"]');
+setVal('#dashSearch','');
+click('#dashNodeRanges button[data-noderange="9999"]');
+const dn231=txt('#dashNodeWrap');
+const dn231Overdue=Array.from(dn231.matchAll(/逾期\s*(\d+)\s*天/g)).map(m=>+m[1]);
+const dn231List=W.eval('dashNodeList().map(x=>x.du)');       // 过滤后的完整节点列表
+const dn231Raw=W.eval('upcomingNodes().map(x=>x.du)');       // 未经筛选的原始节点
+assert(doc.querySelectorAll('#dashNodeWrap .dn-row').length>0,'V23.1 node list keeps upcoming nodes');
+assert(dn231Raw.some(d=>d<-7),'V23.1 underlying data still has nodes past 7 days (filter is meaningful)');
+assert(dn231List.length>0&&dn231List.every(d=>d>=-7),'V23.1 nodes past 7 days are filtered out');
+assert(dn231Overdue.length>0&&dn231Overdue.every(n=>n<=7),'V23.1 only overdue within 7 days is rendered');
+assert(dn231.includes('开题答辩'),'V23.1 overdue node within 7 days is kept');
+assert(!dn231.includes('选题提交')&&!dn231.includes('入学基线测'),'V23.1 old nodes are gone from the list');
+assert(txt('#dashRemindWrap').length>0,'V23.1 follow-up reminder panel unchanged');
+console.log('✓ V23.1 dashboard nodes drop anything past 7 days');
+
 console.log('\n===== ERRORS ('+errors.length+') =====');
 errors.forEach(e=>console.log('✗',e));
 if(!errors.length) console.log('ALL CHECKS PASSED');
