@@ -1583,3 +1583,21 @@ select{padding-right:30px;appearance:none;background-image:url("data:image/svg+x
 .ts-field label{display:block;font-size:12px;font-weight:600;color:#4a5550;margin-bottom:6px}
 .ts-field label i{color:#d94f35;font-style:normal}
 .ts-field .form-input{width:100%;box-sizing:border-box}
+
+/* ============ V21：赛事多官网网址（各国家/地区）+ 完成登记页 ============ */
+/* 展示：每条网址一行，地区标签 + 链接 */
+.ci-web-count{font-size:10px;font-weight:700;color:#4f46e5;background:#eef2ff;border-radius:999px;padding:2px 8px;margin-left:6px;letter-spacing:0}
+.ci-web-show{display:flex;flex-direction:column;gap:7px;max-height:230px;overflow:auto}
+.ci-web-link{display:flex;align-items:center;gap:8px;border:1px solid var(--line2);border-radius:8px;background:#fbfdfc;padding:7px 10px;text-decoration:none;transition:border-color .15s,background .15s}
+.ci-web-link:hover{border-color:var(--brand);background:var(--brand-l)}
+.ci-web-tag{flex:none;font-size:10.5px;font-weight:700;color:#0b6c46;background:#e8f7f0;border-radius:5px;padding:2px 7px;white-space:nowrap}
+.ci-web-url-txt{flex:1;min-width:0;font-size:11.5px;color:var(--brand);word-break:break-all;line-height:1.5}
+.ci-web-link svg{flex:none;color:var(--brand)}
+/* 编辑：可增删的多行网址 */
+.ci-web-hint{font-weight:400;font-size:10.5px;color:var(--ink3);margin-left:6px}
+.ci-web-list{display:flex;flex-direction:column;gap:8px;margin-bottom:9px}
+.ci-web-row{display:flex;align-items:center;gap:7px}
+.ci-web-row .ci-web-label{flex:0 0 34%;min-width:0}
+.ci-web-row .ci-web-url{flex:1;min-width:0}
+.ci-web-del{flex:none;width:28px;height:30px;border:1px solid var(--line);background:#fff;border-radius:6px;color:var(--ink3);cursor:pointer;font-size:12px;font-family:inherit}
+.ci-web-del:hover{border-color:#e8664d;color:#c2410c;background:#fff8f6}

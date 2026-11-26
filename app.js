@@ -224,6 +224,10 @@ function hwPair(s){
 }
 function attRate(s){ const [d,t]=attPair(s); return t?Math.round(d/t*100):0; }
 function hwRate(s){ const [d,t]=hwPair(s); return t?Math.round(d/t*100):0; }
+/* V21：呈现层统一入口——所有「出勤 x/y 次」「作业 x/y 次」文案都走这两个函数，
+   口径切换（写死累计值 ↔ 学生档案真实记录）只需改 attPair/hwPair，全平台自动生效。 */
+function attFrac(s){ const [d,t]=attPair(s); return `${d}/${t}`; }
+function hwFrac(s){ const [d,t]=hwPair(s); return `${d}/${t}`; }
 /* 看板专用：短进度条 + 次数分数（done/total） */
 function countBar(done,total){
   const v=total?Math.round(done/total*100):0;
@@ -489,6 +493,12 @@ function seedData(){
   const competitions=[
     { id:'C1', name:'AMC10 2026 秋季赛', program:'AMC10', l1:'考培类竞赛', l2:'数学竞赛', examDate:d(46), color:'#5b57e8', status:'on',
       website:'https://www.maa.org/math-competitions/amc-10-12',
+      websites:[
+        {label:'美国 · MAA 官方',url:'https://www.maa.org/math-competitions/amc-10-12'},
+        {label:'中国大陆 · 阿思丹',url:'https://www.asdan.org.cn/'},
+        {label:'加拿大 · CEMC 滑铁卢',url:'https://www.cemc.uwaterloo.ca/'},
+        {label:'国际 · AoPS 信息页',url:'https://artofproblemsolving.com/wiki/index.php/AMC_10'}
+      ],
       rules:'参赛对象：10 年级及以下，年龄不超过 19.5 岁；考试时间 75 分钟，共 25 道选择题；答对 6 分、答错 0 分、不答 1.5 分，满分 150 分。成绩优异者晋级 AIME。严禁使用计算器与任何电子设备。',
       scoreLines:[{year:'2025',line:'Honor Roll(前1%) 25 分 · 前5% 22 分 · 晋级 AIME 18 分'},{year:'2024',line:'Honor Roll 24 分 · 晋级 AIME 17 分'}],
       nodes:[{n:'报名截止',date:d(-20),done:true},{n:'基础班开课',date:d(-14),done:true},{n:'第一次模考',date:d(-5),done:true},{n:'考前冲刺',date:d(7),done:false},{n:'正式考试',date:d(46),done:false},{n:'出分',date:d(60),done:false}],
@@ -586,7 +596,7 @@ function createRatingNotice(s,fromStar,toStar,kind){
 }
 function demotionReason(s,toStar){
   const m=metricsOf(s), ev=evalOf(s), hits=[];
-  const at=s.term?.attTotal||0, ad=s.term?.attDone||0, ht=s.term?.hwTotal||0, hd=s.term?.hwDone||0;
+  const [ad,at]=attPair(s), [hd,ht]=hwPair(s);
   const absent=Math.max(0,at-ad), hwMiss=Math.max(0,ht-hd);
   if(m.consecAbsent>=2)hits.push(`连续缺课 ${m.consecAbsent} 次`);
   if(absent>0)hits.push(`累计缺勤 ${absent} 次（应到 ${at} 次、实到 ${ad} 次）`);
@@ -600,7 +610,7 @@ function demotionReason(s,toStar){
 /* V7：结构化列出「触及了哪些降星条件」——含缺勤次数、作业未做次数等具体数值，供学管写学习管理计划 */
 function computeDemoteHits(s){
   const m=metricsOf(s), ev=evalOf(s);
-  const at=s.term?.attTotal||0, ad=s.term?.attDone||0, ht=s.term?.hwTotal||0, hd=s.term?.hwDone||0;
+  const [ad,at]=attPair(s), [hd,ht]=hwPair(s);
   const absent=Math.max(0,at-ad), hwMiss=Math.max(0,ht-hd);
   const two=state.ruleConfig?.thresholds?.two??60;
   const hits=[];
@@ -788,8 +798,12 @@ function load(){
   data.taxonomy={...tax,...(data.taxonomy||{})};
   (data.competitions||[]).forEach(c=>{
     if(!c.status)c.status='on'; c.scoreLines=c.scoreLines||[];
-    /* 赛事解读：官网网址 / 规则 / 话术（可多类型，各自多条） */
+    /* 赛事解读：官网网址（可多条，各国家/地区）/ 规则 / 话术（可多类型，各自多条） */
     c.website=c.website||''; c.rules=c.rules||'';
+    /* V21：老数据只有单个 website，迁移成 websites:[{label,url}]；新数据可存放多个国家/地区网址 */
+    if(!Array.isArray(c.websites)) c.websites=c.website?[{label:'官网',url:c.website}]:[];
+    c.websites=c.websites.filter(w=>w&&typeof w==='object');
+    c.website=c.websites[0]?.url||'';   // 保留首条为主网址，兼容旧读取
     if(!Array.isArray(c.scripts))c.scripts=defaultCompScripts(c);
   });
   (data.students||[]).forEach((s,i)=>{ s.tags=s.tags||[]; s.nextHomework=s.nextHomework||''; s.homeworkFiles=s.homeworkFiles||[]; s.history=s.history||[]; s.course=s.course||{total:0,done:0}; if(s.accuracy==null)delete s.accuracy;
@@ -1865,10 +1879,10 @@ function renderAutoMetrics(){
   const el=$('#autoMetrics'); if(!el)return;
   el.innerHTML=`
     <div class="metric-row"><div class="metric-head"><span class="metric-name">出勤率</span><span class="metric-w">权重 ${w.attendance}%</span></div>
-      <div class="metric-desc">教务明细：到课 ${s.term.attDone}/${s.term.attTotal} 次（系统计算 ${m.attendance}%）</div>
+      <div class="metric-desc">教务明细：到课 ${attFrac(s)} 次（系统计算 ${m.attendance}%）</div>
       <div class="auto-val">${rateBar(m.attendance)}</div></div>
     <div class="metric-row"><div class="metric-head"><span class="metric-name">作业按时提交率</span><span class="metric-w">权重 ${w.homework}%</span></div>
-      <div class="metric-desc">教务明细：按时 ${s.term.hwDone}/${s.term.hwTotal} 次（系统计算 ${m.homework}%）</div>
+      <div class="metric-desc">教务明细：按时 ${hwFrac(s)} 次（系统计算 ${m.homework}%）</div>
       <div class="auto-val">${rateBar(m.homework)}</div></div>
     <div class="metric-row"><div class="metric-head"><span class="metric-name">学生主动性</span><span class="metric-w">权重 ${w.initiative}%</span></div>
       <div class="metric-desc">按近 2 周答疑/课堂提问次数自动分档：本周 ${s.weekly.questions} 次 → <b>${m.initiative}</b></div>
@@ -2007,7 +2021,7 @@ function aiNarrative(s,type){
   const cp=courseProgress(s);
   if(proj){
     const docs=(s.homeworkFiles||[]).length;
-    return `${type==='month'?'本月':'本周'}${s.name}（${s.program}）出勤 ${attRate(s)}%（${s.term.attDone}/${s.term.attTotal} 次），作业按时提交 ${hwRate(s)}%（${s.term.hwDone}/${s.term.hwTotal} 次），课程进度 ${cp.done}/${cp.total} 节。${initTxt}。教务系统已归档阶段作业文档 ${docs} 份。\n\n下次课任务：${s.nextHomework||'待老师补充'}。项目类学习以阶段成果与任务推进来衡量，我们会按节点同步具体交付情况。`;
+    return `${type==='month'?'本月':'本周'}${s.name}（${s.program}）出勤 ${attRate(s)}%（${attFrac(s)} 次），作业按时提交 ${hwRate(s)}%（${hwFrac(s)} 次），课程进度 ${cp.done}/${cp.total} 节。${initTxt}。教务系统已归档阶段作业文档 ${docs} 份。\n\n下次课任务：${s.nextHomework||'待老师补充'}。项目类学习以阶段成果与任务推进来衡量，我们会按节点同步具体交付情况。`;
   }
   const diff=m?m.score-(m.last??m.score):0;
   const trendTxt=diff>0?`较上次提升 ${diff} 分`:diff<0?`较上次回落 ${Math.abs(diff)} 分`:'与上次基本持平';
@@ -2023,7 +2037,7 @@ function aiGap(s){
 }
 function aiParentTalk(s){
   const m=s.weekly.mock, cp=courseProgress(s);
-  if(isProject(s)) return `"${s.name}家长您好，本周出勤 ${attRate(s)}%（${s.term.attDone}/${s.term.attTotal} 次），作业按时 ${hwRate(s)}%（${s.term.hwDone}/${s.term.hwTotal} 次），课程进度 ${cp.done}/${cp.total} 节。阶段作业文档已归档 ${(s.homeworkFiles||[]).length} 份，下次课任务是「${s.nextHomework||'待老师补充'}」。我们会在节点完成后同步具体交付情况。"`;
+  if(isProject(s)) return `"${s.name}家长您好，本周出勤 ${attRate(s)}%（${attFrac(s)} 次），作业按时 ${hwRate(s)}%（${hwFrac(s)} 次），课程进度 ${cp.done}/${cp.total} 节。阶段作业文档已归档 ${(s.homeworkFiles||[]).length} 份，下次课任务是「${s.nextHomework||'待老师补充'}」。我们会在节点完成后同步具体交付情况。"`;
   return `"${s.name}家长您好，本周出勤 ${attRate(s)}%，作业按时 ${hwRate(s)}%，课程进度 ${cp.done}/${cp.total} 节。${m?`最近一次测评 ${m.score} 分，较上次${m.score>=m.last?'提升':'回落'} ${Math.abs(m.score-(m.last??m.score))} 分。`:''}${accuracyOf(s)!=null?`近阶段练习正确率 ${accuracyOf(s)}%。`:''}接下来我们会针对 ${s.weekly.wrongTopics[0]?.n??'薄弱知识点'} 安排专项练习，并同步孩子的完成情况。"`;
 }
 function scoreLineSection(s,type){
@@ -2063,10 +2077,10 @@ function buildReport(s,type){
     ? [['出勤率',att+'%'],['作业按时率',hw+'%'],['课程进度',`${cp.done}/${cp.total}`],['作业文档',(s.homeworkFiles||[]).length+' 份']]
     : [['出勤率',att+'%'],['作业按时率',hw+'%'],['正确率',acc!=null?acc+'%':'—'],['课程进度',`${cp.done}/${cp.total}`]];
   const overviewRows=proj
-    ? `<tr><td>累计出勤</td><td>${s.term.attDone}/${s.term.attTotal} 次（${att}%）</td><td>作业按时提交</td><td>${s.term.hwDone}/${s.term.hwTotal} 次（${hw}%）</td></tr>
+    ? `<tr><td>累计出勤</td><td>${attFrac(s)} 次（${att}%）</td><td>作业按时提交</td><td>${hwFrac(s)} 次（${hw}%）</td></tr>
        <tr><td>课程进度</td><td>${cp.done}/${cp.total} 节（${cp.pct}%）</td><td>作业文档</td><td>${(s.homeworkFiles||[]).length} 份已归档</td></tr>
        <tr><td>下次课任务</td><td colspan="3">${s.nextHomework||'待老师补充'}</td></tr>`
-    : `<tr><td>累计出勤</td><td>${s.term.attDone}/${s.term.attTotal} 次（${att}%）</td><td>作业按时提交</td><td>${s.term.hwDone}/${s.term.hwTotal} 次（${hw}%）</td></tr>
+    : `<tr><td>累计出勤</td><td>${attFrac(s)} 次（${att}%）</td><td>作业按时提交</td><td>${hwFrac(s)} 次（${hw}%）</td></tr>
        <tr><td>课程进度</td><td>${cp.done}/${cp.total} 节（${cp.pct}%）</td><td>近阶段正确率</td><td>${acc!=null?acc+'%':'—'}${s.accuracyLabel?'（'+s.accuracyLabel+'）':''}</td></tr>
        <tr><td>最近测评</td><td>${m?.name??'-'}</td><td>本次得分</td><td>${m?.score??'-'} ${trend(m)}</td></tr>`;
   const wrongSec=proj?'':`<h2>练习情况</h2><table><tr><th>知识点</th><th>出错次数</th></tr>${s.weekly.wrongTopics.map(w=>`<tr><td>${w.n}</td><td>${w.c}</td></tr>`).join('')}</table>`;
@@ -2256,6 +2270,8 @@ function renderDecodeModule(){
     <div style="color:var(--ink3);font-size:13px;margin-bottom:14px">还没有赛事，先新建一个开始整理解读资料</div>
     <button class="btn btn-primary" id="btnAddComp">+ 新建赛事</button></div>`;
   const ci=compCat(comp);
+  /* V21：官网网址支持多个国家/地区，兼容老的单条 website */
+  const siteList=(Array.isArray(comp.websites)&&comp.websites.length)?comp.websites:(comp.website?[{label:'官网',url:comp.website}]:[]);
   /* 节点时间线（沿用赛事节点展示） */
   const nodeHTML=comp.nodes.map((n,i)=>{
     const done=n.done, cur=!done&&(i===0||comp.nodes[i-1].done), over=!done&&isPast(n.date), du=daysUntil(n.date);
@@ -2297,7 +2313,8 @@ function renderDecodeModule(){
     <div class="grid g2 ev2-cols">
       <div class="ev2-panel"><div class="sec-head"><div class="sec-title">节点时间线</div><span class="tag soft">${comp.nodes.length} 个节点</span></div><div class="ev2-timeline">${nodeHTML}</div></div>
       <div class="ev2-panel decode-info">
-        <div class="info-row"><span class="info-k">官网网址</span>${comp.website?`<a class="info-v link" href="${saEsc(comp.website)}" target="_blank" rel="noopener">${saEsc(comp.website)}</a>`:'<span class="info-v muted">未填写，点右上编辑</span>'}</div>
+        <div class="info-row"><span class="info-k">官网网址 ${siteList.length>1?`<span class="ci-web-count">${siteList.length} 个国家/地区</span>`:''}</span>
+          ${siteList.length?`<div class="info-v ci-web-show">${siteList.map(w=>`<a class="ci-web-link" href="${saEsc(w.url)}" target="_blank" rel="noopener"><span class="ci-web-tag">${saEsc(w.label||'官网')}</span><span class="ci-web-url-txt">${saEsc(w.url)}</span>${ICON.link(13)}</a>`).join('')}</div>`:'<span class="info-v muted">未填写，点右上编辑</span>'}</div>
         <div class="info-row"><span class="info-k">赛事规则</span><div class="info-v rules">${comp.rules?saEsc(comp.rules):'<span class="muted">未填写，点右上编辑</span>'}</div></div>
       </div>
     </div>
@@ -2961,17 +2978,38 @@ function openFiles(sid){
 }
 function dataPlaceholder(name){ return 'data:image/svg+xml;utf8,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="180"><rect width="300" height="180" fill="#eef7f2"/><text x="150" y="95" font-size="14" fill="#5c8f7d" text-anchor="middle">${name}</text></svg>`); }
 
-/* ============ 赛事解读：官网 / 规则 / 话术 编辑 ============ */
+/* ============ 赛事解读：官网（可多条）/ 规则 / 话术 编辑 ============ */
+/* V21：每个赛事可登记多个国家/地区的官网网址，逐条「地区名称 + 链接」 */
+function ciWebRow(w,i){
+  return `<div class="ci-web-row" data-ciweb-row>
+    <input class="ci-web-label" value="${saEsc(w.label||'')}" placeholder="地区/名称，如 中国大陆 · 阿思丹">
+    <input class="ci-web-url" ${i===0?'id="ciWebsite"':''} value="${saEsc(w.url||'')}" placeholder="https://...">
+    <button type="button" class="ci-web-del" data-ciweb-del title="删除这条网址">✕</button></div>`;
+}
 function openCompInfo(){
   const c=compById(activeComp); if(!c)return;
+  const sites=(Array.isArray(c.websites)&&c.websites.length)?c.websites:[{label:'官网',url:c.website||''}];
   openModal('赛事资料 · '+c.name,`<div class="dm-form">
-    <div class="field"><label>官网网址</label><input id="ciWebsite" value="${saEsc(c.website||'')}" placeholder="https://..."></div>
+    <div class="field"><label>官网网址 <span class="ci-web-hint">同一赛事可添加多个国家 / 地区官网，逐条列出</span></label>
+      <div id="ciWebsites" class="ci-web-list">${sites.map(ciWebRow).join('')}</div>
+      <button type="button" class="btn btn-ghost btn-sm" id="ciAddWebsite">+ 添加网址</button></div>
     <div class="field"><label>赛事规则</label><textarea id="ciRules" class="dm-textarea" rows="8" placeholder="参赛对象、考试形式、评分规则、晋级规则等">${saEsc(c.rules||'')}</textarea></div>
-    <div class="dm-hint">官网网址在赛事解读页可直接点击打开；规则以纯文本保存，换行会被保留。</div>
+    <div class="dm-hint">每条网址填「地区/名称 + 链接」，保存后在赛事解读页逐条点击打开；规则以纯文本保存，换行会被保留。</div>
   </div>`,[{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'保存',cls:'btn-primary',fn:()=>{
-    c.website=$('#ciWebsite').value.trim(); c.rules=$('#ciRules').value.trim();
+    c.websites=$$('#ciWebsites [data-ciweb-row]').map(r=>({
+      label:r.querySelector('.ci-web-label').value.trim(),
+      url:r.querySelector('.ci-web-url').value.trim()})).filter(w=>w.url);
+    c.website=c.websites[0]?.url||'';
+    c.rules=$('#ciRules').value.trim();
     save();closeModal();$('#content').innerHTML=renderEvents();bindPage();toast('赛事资料已保存');
   }}],{wide:true});
+  const list=$('#ciWebsites');
+  $('#ciAddWebsite').onclick=()=>{list.insertAdjacentHTML('beforeend',ciWebRow({label:'',url:''},list.children.length));};
+  list.addEventListener('click',e=>{const d=e.target.closest('[data-ciweb-del]');if(!d)return;
+    const row=d.closest('[data-ciweb-row]');
+    if(list.children.length>1)row.remove();
+    else{row.querySelector('.ci-web-label').value='';row.querySelector('.ci-web-url').value='';}
+  });
 }
 function openScriptEditor(scriptId){
   const c=compById(activeComp); if(!c)return;
@@ -3093,7 +3131,7 @@ function openCompEditor(){
     if(!name||!prog){ toast('请填写赛事名称与竞赛线'); return; }
     const id='C'+Date.now(), info=catInfo(prog);
     state.competitions.push({id,name,program:prog,l1:$('#ceL1').value||info.l1,l2:$('#ceL2').value.trim()||info.l2,examDate:date,color:'#5b57e8',status:'on',scoreLines:[],
-      website:'',rules:'',scripts:[],nodes:[{n:'项目启动',date,done:false}],tasks:[]});
+      website:'',websites:[],rules:'',scripts:[],nodes:[{n:'项目启动',date,done:false}],tasks:[]});
     activeComp=id; compFilter='on'; compQ=''; save(); closeModal(); $('#content').innerHTML=renderEvents(); bindPage(); toast('赛事已创建并完成自动归类');
   }}]);
   const bindDetect=()=>{ const info=catInfo($('#ceProg').value); $('#ceL1').value=info.l1; $('#ceL2').value=info.l2==='待补充'?'':info.l2; $('#ceHint').textContent=`自动识别：${info.l1} / ${info.l2}${info.l1==='未分类'?'（未匹配到规则，请手动填写）':''}`; };

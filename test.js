@@ -1091,6 +1091,37 @@ if(es20b){
 click('#modalClose');
 console.log('✓ V20 jump-to-panel links + task list entry + signup follow-up three-state switch');
 
+/* ===== V21：赛事多官网网址 + 出勤/作业呈现统一入口 ===== */
+click('#nav .nav-item[data-page="events"]');
+const dv21=doc.querySelector('#eventViewTabs [data-eview="decode"]');
+if(dv21&&!dv21.classList.contains('active'))dv21.click();
+const c1chip=doc.querySelector('[data-comp="C1"]'); if(c1chip)c1chip.click();
+const links21=doc.querySelectorAll('.decode-info .ci-web-link');
+assert(links21.length>=2,'V21 AMC10 decode shows multiple country/region websites');
+assert(txt('.decode-info').includes('中国大陆 · 阿思丹')&&txt('.decode-info').includes('美国 · MAA 官方'),'V21 website labels shown');
+assert(doc.querySelector('.ci-web-count'),'V21 multi-website count badge shown');
+/* 编辑弹窗：可增删多行网址 */
+click('#btnCompInfo');
+assert(doc.querySelectorAll('#ciWebsites [data-ciweb-row]').length>=2,'V21 editor lists each website as a row');
+const rowsBefore21=doc.querySelectorAll('#ciWebsites [data-ciweb-row]').length;
+click('#ciAddWebsite');
+assert(doc.querySelectorAll('#ciWebsites [data-ciweb-row]').length===rowsBefore21+1,'V21 add-website appends a row');
+const newRow21=doc.querySelector('#ciWebsites [data-ciweb-row]:last-child');
+newRow21.querySelector('.ci-web-label').value='测试地区';
+newRow21.querySelector('.ci-web-url').value='https://v21.example.org/amc';
+doc.querySelectorAll('#modalFoot button')[1].click();
+assert(txt('#content').includes('https://v21.example.org/amc'),'V21 newly added website saved + rendered');
+click('#btnCompInfo');
+const delBtn21=doc.querySelector('#ciWebsites [data-ciweb-del]'); if(delBtn21)delBtn21.click();
+assert(doc.querySelectorAll('#ciWebsites [data-ciweb-row]').length===rowsBefore21,'V21 delete-website removes the row');
+click('#modalClose');
+/* 统一取数入口：全平台不再有写死的 s.term 次数文案 */
+const app21=fs.readFileSync(path.join(dir,'app.js'),'utf8');
+assert(/function attFrac\(s\)/.test(app21)&&/function hwFrac\(s\)/.test(app21),'V21 unified attFrac/hwFrac presenters exist');
+assert(!/\$\{s\.term\.attDone\}\/\$\{s\.term\.attTotal\}/.test(app21)&&!/\$\{s\.term\.hwDone\}\/\$\{s\.term\.hwTotal\}/.test(app21),'V21 no hard-coded term attendance/homework wording left');
+assert(/const \[ad,at\]=attPair\(s\), \[hd,ht\]=hwPair\(s\)/.test(app21),'V21 demotion hits read from unified pair helpers');
+console.log('✓ V21 multi-country competition websites + unified attendance/homework data source');
+
 console.log('\n===== ERRORS ('+errors.length+') =====');
 errors.forEach(e=>console.log('✗',e));
 if(!errors.length) console.log('ALL CHECKS PASSED');
