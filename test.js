@@ -1122,6 +1122,28 @@ assert(!/\$\{s\.term\.attDone\}\/\$\{s\.term\.attTotal\}/.test(app21)&&!/\$\{s\.
 assert(/const \[ad,at\]=attPair\(s\), \[hd,ht\]=hwPair\(s\)/.test(app21),'V21 demotion hits read from unified pair helpers');
 console.log('✓ V21 multi-country competition websites + unified attendance/homework data source');
 
+/* ===== V22：出勤/作业以学生档案真实记录为准（与课程进度同源，可逐条核对） ===== */
+click('#nav .nav-item[data-page="dashboard"]');
+const dash22=doc.querySelector('#content tbody tr').textContent;
+assert(dash22.includes('2/24'),'V22 course progress stays 2/24 (real records)');
+assert(/2\/2/.test(dash22),'V22 dashboard attendance shows real-record count (2/2)');
+const gz22=getState11().students.find(x=>x.name==='高梓涵');
+assert(W.eval('attPair(JSON.parse('+JSON.stringify(JSON.stringify(gz22))+')).join("/")')==='2/2','V22 attPair derives from schedule/consume real records');
+assert(W.eval('hwPair(JSON.parse('+JSON.stringify(JSON.stringify(gz22))+')).join("/")')==='0/2','V22 hwPair derives from archived homework files');
+const wz22=getState11().students.find(x=>x.name==='王梓涵');
+assert(wz22.consume.filter(r=>/未出勤/.test(r.attendance||'')&&!/不扣课时/.test(r.attendance||'')).length===2,'V22 absent consume records seeded for consecAbsent students');
+assert(W.eval('attPair(JSON.parse('+JSON.stringify(JSON.stringify(wz22))+')).join("/")')==='2/4','V22 attendance reflects seeded absent records (2/4)');
+/* 星级与降星按新数据重算：缺勤学生降星工单仍在 */
+const st22=getState11();
+assert((st22.demotions||[]).length>=1,'V22 demotion tickets recalculated under real-record basis');
+const wzEv22=W.eval('evalOf(JSON.parse('+JSON.stringify(JSON.stringify(wz22))+'))');
+assert(wzEv22.suggested===1,'V22 consec-absent student downgraded to 1 star under real records');
+/* 评分依据 tooltip 展示真实次数 */
+click('#nav .nav-item[data-page="rating"]');
+const tip22=doc.querySelector('.rn-score-tip');
+if(tip22)assert(/缺勤 \d+ 次 \/ 已结束课节 \d+/.test(tip22.textContent)&&/作业完成 \d+ 次 \/ 总作业次数 \d+/.test(tip22.textContent),'V22 rating tooltip uses real-record counts');
+console.log('✓ V22 attendance/homework now derive from real archive records (schedule/consume/homework)');
+
 console.log('\n===== ERRORS ('+errors.length+') =====');
 errors.forEach(e=>console.log('✗',e));
 if(!errors.length) console.log('ALL CHECKS PASSED');

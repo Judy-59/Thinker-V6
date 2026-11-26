@@ -212,15 +212,20 @@ function makeScores(s,i){
   ];
 }
 
-/* 出勤/作业率：从教务累计明细实时计算，所有面板共用 */
-/* V4：看板直接展示「已到课次/已上课次」「已完成次数/总作业次数」，先取分子分母 */
+/* 出勤/作业率：V21.1 起以「学生档案真实记录」为唯一数据源，与课程进度同源（延续「以课消记录为准」口径），
+   取代写死的学期累计值 term——看板/评级/降星/话术/报告与学生档案课消明细、作业记录完全一致，点击跳转后可逐条核对。 */
 function attPair(s){
-  if(s.term?.attTotal) return [s.term.attDone??0, s.term.attTotal];
-  return [s.weekly?.attended??0, s.weekly?.classes??0];
+  const ended=actualLessonCount(s);   // 已结束课节 = 课表「已完成」课次 + 手动登记计入课消（= 课程进度 done）
+  const absent=(s.consume||[]).filter(r=>{
+    const a=r.attendance||r.status||'';
+    return /未出勤/.test(a)&&!/不扣课时/.test(a);   // 「未出勤(扣课时)」计入应到但未到；「不扣课时」为请假调课不算应到
+  }).length;
+  return [Math.max(0,ended-absent),ended];
 }
 function hwPair(s){
-  if(s.term?.hwTotal) return [s.term.hwDone??0, s.term.hwTotal];
-  return [s.weekly?.hwSubmitted??0, s.weekly?.hwAssigned??0];
+  const ended=actualLessonCount(s);
+  const done=(s.homeworkFiles||[]).length;   // 作业记录中已归档份数
+  return [Math.min(done,ended),ended];       // 总作业次数按已结束课节口径（每节课布置一次）
 }
 function attRate(s){ const [d,t]=attPair(s); return t?Math.round(d/t*100):0; }
 function hwRate(s){ const [d,t]=hwPair(s); return t?Math.round(d/t*100):0; }
@@ -826,6 +831,15 @@ function load(){
     s.startNotice=s.startNotice||shiftDateStr(s.schedule?.[0]?.date||today(),-7);
     s.consume=s.consume||[];
     s.files=s.files||[];
+    /* V21.1：连续缺勤的学生补「未出勤(扣课时)」课消记录——出勤以真实记录统计后，
+       缺勤必须有据可查（课消明细里能数出缺勤次数），同时保留评级差异化。幂等。 */
+    if(!s.attSeeded){
+      const n=Math.min(s.consecAbsent||0,2);
+      for(let i=0;i<n;i++)s.consume.push({id:'CN-'+s.id+'-abs'+i,date:isoOffset(-4-i*3),
+        lesson:s.className+' · 缺勤登记',teacher:s.mentor||s.manager,lessons:2,
+        attendance:'未出勤(扣课时)',status:'未出勤(扣课时)',source:'手动登记'});
+      s.attSeeded=true;
+    }
   });
   /* V5.2 优惠码：老数据补齐示例码池；V7 仅保留 NEC / BPA / SIC 三个竞赛，三竞赛不齐则重置为示例码池 */
   if(!Array.isArray(data.coupons)) data.coupons=seedCoupons(data);
