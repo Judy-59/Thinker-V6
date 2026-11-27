@@ -1197,22 +1197,71 @@ const css23=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
 assert(/\.cal-grid\{/.test(css23)&&/\.dn-row\{/.test(css23),'V23 CSS for node list + calendar grid present');
 console.log('✓ V23 upcoming competition nodes + searchable schedule calendar');
 
-/* ===== V23.1：总览「近期赛事节点」剔除已过去超过 7 天的节点（其余模块不变） ===== */
+/* ===== V24（升级 V23.1）：总览近期赛事节点 = 赛事与任务里配置的「待推进」节点 ===== */
 click('#nav .nav-item[data-page="dashboard"]');
 setVal('#dashSearch','');
 click('#dashNodeRanges button[data-noderange="9999"]');
-const dn231=txt('#dashNodeWrap');
-const dn231Overdue=Array.from(dn231.matchAll(/逾期\s*(\d+)\s*天/g)).map(m=>+m[1]);
-const dn231List=W.eval('dashNodeList().map(x=>x.du)');       // 过滤后的完整节点列表
-const dn231Raw=W.eval('upcomingNodes().map(x=>x.du)');       // 未经筛选的原始节点
-assert(doc.querySelectorAll('#dashNodeWrap .dn-row').length>0,'V23.1 node list keeps upcoming nodes');
-assert(dn231Raw.some(d=>d<-7),'V23.1 underlying data still has nodes past 7 days (filter is meaningful)');
-assert(dn231List.length>0&&dn231List.every(d=>d>=-7),'V23.1 nodes past 7 days are filtered out');
-assert(dn231Overdue.length>0&&dn231Overdue.every(n=>n<=7),'V23.1 only overdue within 7 days is rendered');
-assert(dn231.includes('开题答辩'),'V23.1 overdue node within 7 days is kept');
-assert(!dn231.includes('选题提交')&&!dn231.includes('入学基线测'),'V23.1 old nodes are gone from the list');
-assert(txt('#dashRemindWrap').length>0,'V23.1 follow-up reminder panel unchanged');
-console.log('✓ V23.1 dashboard nodes drop anything past 7 days');
+const dn24=txt('#dashNodeWrap');
+const dn24List=W.eval('dashNodeList().map(x=>({n:x.name,du:x.du,done:x.done}))');
+const dn24Raw=W.eval('upcomingNodes().map(x=>({n:x.name,du:x.du,done:x.done}))');
+assert(doc.querySelectorAll('#dashNodeWrap .dn-row').length>0,'V24 node list keeps upcoming nodes');
+assert(dn24Raw.some(x=>x.done||x.du<0),'V24 underlying comps still contain done/past nodes (filter is meaningful)');
+assert(dn24List.length>0&&dn24List.every(x=>!x.done&&x.du>=0),'V24 only pending + today/future nodes remain');
+assert(!/逾期/.test(dn24),'V24 dashboard nodes no longer say 逾期');
+assert(!dn24.includes('第二次模考')&&!dn24.includes('第一次模考')&&!dn24.includes('报名截止'),'V24 done milestones (incl. AMC12 第二次模考) are gone');
+const dn24Kept=dn24List.filter(x=>x.du>0).map(x=>x.n);
+assert(dn24Kept.length>0&&dn24Kept.slice(0,3).every(n=>dn24.includes(n)),'V24 pending future nodes are rendered');
+/* 与赛事与任务同一份数据：总览每个节点都能在 competitions[].nodes 里找到同名的未完成配置 */
+const dn24Same=W.eval(`(()=>{const cfg=[];visibleComps().forEach(c=>(c.nodes||[]).forEach(n=>cfg.push(c.program+'|'+n.n+'|'+n.date+'|'+!!n.done)));
+return dashNodeList().every(x=>cfg.includes(x.comp.program+'|'+x.name+'|'+x.date+'|false'));})()`);
+assert(dn24Same,'V24 dashboard nodes come from the same competitions[].nodes config as 赛事与任务');
+assert(txt('#content').includes('与赛事与任务同步'),'V24 dashboard hint states the shared data source');
+assert(txt('#dashRemindWrap').length>0,'V24 follow-up reminder panel unchanged');
+/* 赛事解读 / 任务发布的节点时间线：过去日期不写「逾期」，已完成的里程碑仍按日期展示 */
+click('#nav .nav-item[data-page="events"]');
+click('#eventViewTabs [data-eview="decode"]');
+const tl24=txt('.ev2-timeline');
+assert(tl24.length>0&&/\d{1,2}\/\d{1,2}/.test(tl24),'V24 decode timeline still shows node dates');
+assert(!/逾期/.test(tl24),'V24 decode timeline shows past milestone dates without 逾期');
+click('#eventViewTabs [data-eview="publish"]');
+assert(!/逾期/.test(txt('.ev2-timeline')),'V24 publish-view node timeline also drops 逾期 wording');
+const app24=fs.readFileSync(path.join(dir,'app.js'),'utf8');
+assert((app24.match(/const dateTxt=/g)||[]).length===2&&!/dateTxt=[^\n]*逾期/.test(app24),'V24 both node timeline renderers no longer emit 逾期');
+console.log('✓ V24 dashboard nodes = pending comps (no 逾期, no done milestones, same source)');
+
+/* ===== V24：课表月历班课合并显示班级名一次 / 1V1 显示学生姓名 ===== */
+click('#nav .nav-item[data-page="calendar"]');
+click('[data-calreset]');
+const grp24=W.eval(`(()=>{const a=calDisplayLessons().filter(l=>l.isGroup);const seen=new Set();let dup=0;
+a.forEach(l=>{const k=l.date+'|'+l.time+'|'+l.className;if(seen.has(k))dup++;seen.add(k)});
+return {n:a.length,dup,allClass:a.every(l=>l.label===l.className),sizes:a.map(l=>l.memberCount)};})()`);
+assert(grp24.n>0&&grp24.dup===0,'V24 group lessons deduped by date+time+class (shown once)');
+assert(grp24.allClass,'V24 group label equals class name');
+assert(grp24.sizes.some(n=>n>=3),'V24 a 3+ student class collapses into one row');
+assert(doc.querySelectorAll('#calSide .cal-l-cls').length>0,'V24 calendar side shows class-name buttons');
+assert(doc.querySelectorAll('#calSide .cal-l-stu').length>0,'V24 1V1 lessons still show student-name buttons');
+assert(Array.from(doc.querySelectorAll('#calSide .cal-l-cls')).some(b=>/班/.test(b.textContent)),'V24 group label is a class name');
+assert(doc.querySelectorAll('#calSide .cal-l-mems').length>0,'V24 group rows show headcount badge');
+/* 一个 4 人班同一天只出现一次（CTB 社科3班） */
+const ctb24=Array.from(doc.querySelectorAll('#calSide .cal-l-cls')).filter(b=>b.textContent.includes('CTB社科3班'));
+const ctb24Dates=W.eval(`(()=>{const m={};calDisplayLessons().filter(l=>l.isGroup&&/CTB社科3班/.test(l.className)).forEach(l=>m[l.date]=(m[l.date]||0)+1);return Object.values(m);})()`);
+assert(ctb24Dates.length>0&&ctb24Dates.every(n=>n===1),'V24 4-student class appears once per day');
+/* 点击班级名 → 按班级筛选 */
+const firstGrp=doc.querySelector('#calSide .cal-l-cls');
+if(firstGrp){const cn=firstGrp.textContent.trim();firstGrp.click();
+  assert(doc.querySelector('#calSearch').value===cn,'V24 clicking a class name filters calendar by that class');
+  assert(doc.querySelectorAll('#calSide .cal-lesson').length>0,'V24 class filter keeps its lessons');
+  click('[data-calreset]');}
+/* 指定学生视图仍按人显示学生姓名，不合并成班级 */
+const sid24=getState11().students[0].id;
+const cs24=doc.querySelector('#calStudent'); cs24.value=sid24; cs24.dispatchEvent(new window.Event('change',{bubbles:true}));
+assert(doc.querySelectorAll('#calSide .cal-l-cls').length===0,'V24 single-student view shows student names, no class grouping');
+const one24=Array.from(doc.querySelectorAll('#calSide .cal-l-stu')).map(b=>b.textContent.trim());
+assert(one24.length>0&&one24.every(n=>n===getState11().students[0].name),'V24 single-student view keeps per-student names');
+click('[data-calreset]');
+const css24=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
+assert(/\.cal-l-cls\{/.test(css24)&&/\.dn-badge\.today\{/.test(css24),'V24 CSS for class labels + today badge present');
+console.log('✓ V24 calendar collapses group classes to one class-name row; 1V1 keeps student names');
 
 console.log('\n===== ERRORS ('+errors.length+') =====');
 errors.forEach(e=>console.log('✗',e));

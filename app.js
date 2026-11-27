@@ -1696,7 +1696,11 @@ function exportCoupons(){
   downloadBlob(csv,`优惠码使用明细_${today()}.csv`,'text/csv;charset=utf-8');
   toast(`已导出 ${list.length} 条优惠码记录`);
 }
-/* ============ V23 总览：近期赛事节点（在架竞赛 nodes，按日期紧迫度） ============ */
+/* ============ V23 总览：近期赛事节点 ============
+   V24：唯一数据源就是「赛事与任务 → 赛事解读」里配置的 competitions[].nodes，
+   与赛事解读页的节点时间线完全同源（增删改节点会立即同步到总览）。
+   只展示「待推进」节点：未完成、且日期为今天或未来；已完成的里程碑与历史节点不再出现，
+   赛事节点日期过去也不写「逾期」（节点是里程碑，不是待办任务）。 */
 function upcomingNodes(){
   const out=[];
   (state.competitions||[]).filter(c=>c.status==='on').forEach(c=>{
@@ -1711,9 +1715,8 @@ function upcomingNodes(){
 function dashNodeList(){
   const q=dashQ.trim().toLowerCase();
   return upcomingNodes().filter(x=>{
-    /* V23.1：距今已过去超过 7 天的节点不再展示（保留 7 天内逾期 / 今天 / 未来节点） */
-    if(x.du < -7) return false;
-    const inRange=dashNodeRange>=9999?true:x.du<=dashNodeRange;   // 含今天与逾期
+    if(x.done||x.du<0) return false;             // 已完成 / 过去日期一律不进「近期」
+    const inRange=dashNodeRange>=9999?true:x.du<=dashNodeRange;
     if(!inRange)return false;
     if(!q)return true;
     return (x.comp.name+x.name+x.comp.program+(x.comp.l1||'')+(x.comp.l2||'')).toLowerCase().includes(q);
@@ -1722,16 +1725,16 @@ function dashNodeList(){
 function dashNodeHTML(){
   const list=dashNodeList();
   const rows=list.slice(0,9).map(x=>{
-    const du=x.du, od=du<0;
-    const status=x.done?'<span class="dn-badge done">已完成</span>':od?'<span class="dn-badge od">已逾期</span>':'<span class="dn-badge todo">待推进</span>';
+    const du=x.du;
+    const status=du===0?'<span class="dn-badge today">今天</span>':'<span class="dn-badge todo">待推进</span>';
     return `<div class="dn-row" data-goto="events">
       <div class="dn-date"><b>${fmtDate(x.date)}</b><span>${saEsc(x.comp.program)}</span></div>
       <div class="dn-main"><div class="dn-t"><i class="dn-dot" style="background:${saEsc(x.comp.color||'#5b57e8')}"></i>${saEsc(x.name)}${status}</div>
         <div class="dn-m">${saEsc(x.comp.name)} · 涉及 ${x.stus.length} 名学生</div></div>
-      <div class="dn-time ${od?'od':du===0?'today':''}">${od?'逾期 '+Math.abs(du)+' 天':du===0?'今天':'剩 '+du+' 天'}</div>
+      <div class="dn-time ${du===0?'today':''}">${du===0?'今天':'剩 '+du+' 天'}</div>
     </div>`;
-  }).join('')||'<div class="dn-empty">当前范围内暂无赛事节点，可切换「30天 / 全部」查看</div>';
-  return rows+`<div class="list-foot"><span>共 ${list.length} 个节点</span><button class="btn btn-ghost btn-sm" data-goto="events">赛事与任务 →</button></div>`;
+  }).join('')||'<div class="dn-empty">当前范围内暂无待推进节点，可切换「30天 / 全部」查看</div>';
+  return rows+`<div class="list-foot"><span>共 ${list.length} 个待推进节点</span><button class="btn btn-ghost btn-sm" data-goto="events">赛事与任务 →</button></div>`;
 }
 
 /* ============ V23 课表月历：全部学生 / 指定学生，可搜索、可切月 ============ */
@@ -1752,6 +1755,43 @@ function calLessons(){
   });
   return out.sort((a,b)=>a.date.localeCompare(b.date)||String(a.time).localeCompare(String(b.time)));
 }
+/* V24：班级人数用全量学生统计（不受筛选影响）——≥2 人为班课，1 人为 1V1 */
+function calClassSize(){
+  const m={};
+  (state.students||[]).forEach(s=>{
+    const k=s.className||''; if(!k)return;
+    (m[k]=m[k]||new Set()).add(s.id);
+  });
+  const o={}; Object.keys(m).forEach(k=>o[k]=m[k].size);
+  return o;
+}
+/* V24：班课按「日期+时段+课节+班级」合并成一条，只显示班级名一次；1V1 显示学生姓名。
+   指定学生视图仍按人显示（选了某个学生时不应只看到班级名）。 */
+function calDisplayLessons(){
+  const raw=calLessons(), size=calClassSize();
+  if(calStudent!=='all') return raw.map(l=>({...l,label:l.sname,isGroup:false,sids:[l.sid],memberCount:1}))
+    .sort((a,b)=>a.date.localeCompare(b.date)||String(a.time).localeCompare(String(b.time)));
+  const map=new Map();
+  raw.forEach(l=>{
+    const isGroup=(size[l.className]||0)>=2;
+    if(!isGroup){ map.set('S|'+l.id,{...l,label:l.sname,isGroup:false,sids:[l.sid],memberCount:1}); return; }
+    const key=[l.date,l.time,l.name,l.className].join('|');
+    const g=map.get(key);
+    if(g){
+      if(!g.sids.includes(l.sid))g.sids.push(l.sid);
+      if(!g.members.includes(l.sname))g.members.push(l.sname);
+      g.memberCount=g.sids.length;
+      g.allDone=g.allDone&&l.status==='已完成';
+    }else{
+      map.set(key,{...l,label:l.className,isGroup:true,sids:[l.sid],members:[l.sname],
+        memberCount:1,allDone:l.status==='已完成'});
+    }
+  });
+  return [...map.values()].map(g=>{
+    if(g.isGroup)g.status=g.allDone?'已完成':'待上课';
+    return g;
+  }).sort((a,b)=>a.date.localeCompare(b.date)||String(a.time).localeCompare(String(b.time)));
+}
 function calMonthInfo(){
   const base=new Date(); base.setDate(1); base.setMonth(base.getMonth()+calMonthOffset);
   return {y:base.getFullYear(),m:base.getMonth()};
@@ -1770,7 +1810,7 @@ function calGridHTML(lessons){
   for(let day=1;day<=total;day++){
     const ds=`${y}-${String(m+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
     const ls=byDate.get(ds)||[];
-    const chips=ls.slice(0,3).map(l=>`<span class="cal-chip ${l.status==='已完成'?'done':'todo'}" title="${saEsc(l.sname+' · '+l.name+' · '+l.time)}"><i>${saEsc(String(l.time).split('-')[0]||'')}</i>${saEsc(l.sname)}<em>${saEsc(trim2(l.name,7))}</em></span>`).join('');
+    const chips=ls.slice(0,3).map(l=>`<span class="cal-chip ${l.status==='已完成'?'done':'todo'}${l.isGroup?' grp':''}" title="${saEsc(l.label+' · '+l.name+' · '+l.time+(l.isGroup?' · '+l.memberCount+' 人班课':''))}"><i>${saEsc(String(l.time).split('-')[0]||'')}</i>${saEsc(trim2(l.label,9))}<em>${saEsc(trim2(l.name,7))}</em></span>`).join('');
     cells.push(`<div class="cal-cell ${ds===today()?'today':''} ${calDay===ds?'sel':''} ${ls.length?'has':''}" data-calday="${ds}">
       <span class="cal-num">${day}${ds===today()?'<i>今</i>':''}</span>
       ${ls.length?`<span class="cal-cnt">${ls.length}</span>`:''}
@@ -1787,22 +1827,24 @@ function calSideHTML(lessons){
     <div class="cal-day-group"><div class="cal-day-head"><b>${fmtDate(date)}</b><span>${['周日','周一','周二','周三','周四','周五','周六'][new Date(date+'T00:00:00').getDay()]} · ${ls.length} 节</span></div>
     ${ls.map(l=>`<div class="cal-lesson">
       <span class="cal-l-time">${saEsc(l.time||'—')}</span>
-      <div class="cal-l-main"><div class="cal-l-t"><button class="cal-l-stu" data-calstu="${saEsc(l.sid)}" title="打开该生课表">${saEsc(l.sname)}</button><span class="cal-l-status ${l.status==='已完成'?'done':'todo'}">${saEsc(l.status)}</span></div>
-        <div class="cal-l-m">${saEsc(l.name)} · ${saEsc(l.teacher||'—')} · ${saEsc(l.program||'')}</div></div>
+      <div class="cal-l-main"><div class="cal-l-t">${l.isGroup
+        ?`<button class="cal-l-cls" data-calclass="${saEsc(l.label)}" title="筛选该班课程">${saEsc(l.label)}</button><span class="cal-l-mems">${l.memberCount} 人班课</span>`
+        :`<button class="cal-l-stu" data-calstu="${saEsc(l.sid)}" title="打开该生课表">${saEsc(l.sname)}</button>`}<span class="cal-l-status ${l.status==='已完成'?'done':'todo'}">${saEsc(l.status)}</span></div>
+        <div class="cal-l-m">${saEsc(l.name)} · ${saEsc(l.teacher||'—')} · ${saEsc(l.isGroup?trim2(l.members.join('、'),24):l.program||'')}</div></div>
     </div>`).join('')}</div>`).join('');
   const head=calDay?`<div class="cal-side-head"><b>${fmtDate(calDay)} 的课程</b><button class="btn btn-ghost btn-sm" data-calclear>看本月全部</button></div>`
     :`<div class="cal-side-head"><b>本月课程明细</b><span class="cal-side-hint">点日历某天可只看当天</span></div>`;
   return head+(rows||'<div class="cal-empty">当前筛选下暂无课程</div>');
 }
 function renderCalendar(){
-  const lessons=calLessons(), inMonth=calInMonth(lessons);
+  const lessons=calDisplayLessons(), inMonth=calInMonth(lessons);
   const {y,m}=calMonthInfo();
-  const stuCount=new Set(inMonth.map(l=>l.sid)).size;
+  const stuCount=new Set(inMonth.flatMap(l=>l.sids||[l.sid])).size;
   const doneCount=inMonth.filter(l=>l.status==='已完成').length;
   const stus=state.students||[];
   return `
   <div class="page-head"><div class="page-title">课表月历</div>
-    <div class="page-desc"><span class="cal-head-hint">全部学生 / 指定学生课程一屏查看 · 点击学生名直达档案课表</span></div></div>
+    <div class="page-desc"><span class="cal-head-hint">班课按班级合并显示一次 · 1V1 显示学生姓名 · 点击名称可筛选班级或直达档案课表</span></div></div>
   <div class="card cal-card">
     <div class="cal-toolbar">
       <div class="cal-month-nav"><button class="cal-navbtn" data-calmonth="-1" title="上个月">‹</button><b>${y} 年 ${m+1} 月</b><button class="cal-navbtn" data-calmonth="1" title="下个月">›</button><button class="btn btn-ghost btn-sm" data-calmonth="0">回到本月</button></div>
@@ -1865,7 +1907,7 @@ function renderDashboard(){
       <div class="sec-head"><div class="sec-title">近期赛事节点 <span class="hint">按紧迫度查看 · 点击前往赛事与任务</span></div><div class="dn-head-ops"><button class="btn btn-ghost btn-sm" data-goto="students">学生档案 →</button><button class="btn btn-ghost btn-sm" data-goto="calendar">课表月历 →</button></div></div>
       <div class="rem-toolbar">
         <div class="seg mini" id="dashNodeRanges">${[[1,'1天'],[7,'7天'],[30,'30天'],[9999,'全部']].map(([n,lb])=>`<button data-noderange="${n}" class="${dashNodeRange===n?'active':''}">${lb}</button>`).join('')}</div>
-        <span class="dn-range-hint">含今天与逾期节点</span>
+        <span class="dn-range-hint">仅未完成节点 · 与赛事与任务同步</span>
       </div>
       <div id="dashNodeWrap">${dashNodeHTML()}</div>
     </div>
@@ -2423,10 +2465,11 @@ function renderDecodeModule(){
   /* 节点时间线（沿用赛事节点展示） */
   const nodeHTML=comp.nodes.map((n,i)=>{
     const done=n.done, cur=!done&&(i===0||comp.nodes[i-1].done), over=!done&&isPast(n.date), du=daysUntil(n.date);
-    const dateTxt=`${n.date.slice(5).replace('-','/')}${du<0?' · 逾期'+Math.abs(du)+'天':du===0?' · 今天':' · 剩'+du+'天'}`;
+    /* V24：赛事节点是里程碑，日期过去不写「逾期」（只显示日期） */
+    const dateTxt=`${n.date.slice(5).replace('-','/')}${du<0?'':du===0?' · 今天':' · 剩'+du+'天'}`;
     return `<div class="ev2-node ${done?'done':cur?'cur':over?'over':''}">
       <div class="ev2-node-dot">${done?'<svg viewBox="0 0 24 24"><path d="M5 13l5 5L19 7"/></svg>':''}</div>
-      <div class="ev2-node-body"><div class="ev2-node-line"><span class="ev2-node-name">${saEsc(n.n)}${cur?'<span class="ev2-now">当前</span>':''}</span><span class="ev2-node-date${over?' od':''}">${dateTxt}</span>
+      <div class="ev2-node-body"><div class="ev2-node-line"><span class="ev2-node-name">${saEsc(n.n)}${cur?'<span class="ev2-now">当前</span>':''}</span><span class="ev2-node-date">${dateTxt}</span>
         <span class="ev2-node-ops"><button class="ev2-ico" data-nodeedit="${i}" title="编辑节点">${ICON.edit(13)}</button><button class="ev2-ico danger" data-nodedel="${i}" title="删除节点">✕</button></span></div></div>
     </div>`;
   }).join('')||'<div class="ev2-empty">暂无节点，点右上「+ 节点」添加</div>';
@@ -2647,11 +2690,12 @@ function renderRaceModule(ranges){
   const nodeHTML=comp.nodes.map((n,i)=>{
     const done=n.done, cur=!done&&(i===0||comp.nodes[i-1].done), over=!done&&isPast(n.date), du=daysUntil(n.date);
     const linked=comp.tasks.filter(t=>t.node===n.n);
-    const dateTxt=`${n.date.slice(5).replace('-','/')}${du<0?' · 逾期'+Math.abs(du)+'天':du===0?' · 今天':' · 剩'+du+'天'}`;
+    /* V24：赛事节点是里程碑，日期过去不写「逾期」（只显示日期） */
+    const dateTxt=`${n.date.slice(5).replace('-','/')}${du<0?'':du===0?' · 今天':' · 剩'+du+'天'}`;
     return `<div class="ev2-node ${done?'done':cur?'cur':over?'over':''}">
       <div class="ev2-node-dot">${done?'<svg viewBox="0 0 24 24"><path d="M5 13l5 5L19 7"/></svg>':''}</div>
       <div class="ev2-node-body">
-        <div class="ev2-node-line"><span class="ev2-node-name">${n.n}${cur?'<span class="ev2-now">当前</span>':''}</span><span class="ev2-node-date${over?' od':''}">${dateTxt}</span></div>
+        <div class="ev2-node-line"><span class="ev2-node-name">${n.n}${cur?'<span class="ev2-now">当前</span>':''}</span><span class="ev2-node-date">${dateTxt}</span></div>
         <div class="ev2-node-tasks">${linked.length?linked.map(t=>`<span class="ev2-node-task" title="${saEsc(t.title)}">${trim2(t.title,16)}</span>`).join(''):'<span class="ev2-node-none">无关联任务</span>'}</div>
       </div>
     </div>`;
@@ -3576,6 +3620,7 @@ document.addEventListener('click',e=>{
   const cdy=e.target.closest('[data-calday]'); if(cdy){const d=cdy.dataset.calday;calDay=calDay===d?'':d;$('#content').innerHTML=renderCalendar();bindPage();return;}
   const ccl=e.target.closest('[data-calclear]'); if(ccl){calDay='';$('#content').innerHTML=renderCalendar();bindPage();return;}
   const crs=e.target.closest('[data-calreset]'); if(crs){calQ='';calStudent='all';calOnlyPending=false;calMonthOffset=0;calDay='';$('#content').innerHTML=renderCalendar();bindPage();return;}
+  const ccg=e.target.closest('[data-calclass]'); if(ccg){calQ=ccg.dataset.calclass;$('#content').innerHTML=renderCalendar();bindPage();const el=$('#calSearch');if(el)el.focus();return;}
   const cst=e.target.closest('[data-calstu]'); if(cst){openStudent(cst.dataset.calstu);saTab='schedule';saSub='records';rerenderSATab();return;}
   const pill=e.target.closest('.st-pill[data-task][data-stu]'); if(pill){
     const seq=['todo','doing','done','todo'],cur=taskStatus(pill.dataset.task,pill.dataset.stu);
