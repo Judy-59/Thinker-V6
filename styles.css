@@ -346,12 +346,12 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 /* ============ Dashboard: larger type + visual polish ============ */
 .dash-view .page-title{font-size:25px}
 .dash-view .page-desc{font-size:15px;line-height:1.7}
-.dash-view .kpi{padding:22px 24px}
-.dash-view .kpi-label{font-size:15px}
-.dash-view .kpi-val{font-size:38px;margin:11px 0 4px}
-.dash-view .kpi-sub{font-size:13.5px;line-height:1.6}
-.dash-view .kpi-ico{width:42px;height:42px}
-.dash-view .kpi-ico svg{width:21px;height:21px}
+.dash-view .kpi{padding:14px 16px}
+.dash-view .kpi-label{font-size:12.5px}
+.dash-view .kpi-val{font-size:26px;margin:7px 0 2px}
+.dash-view .kpi .kpi-sub{font-size:9.5px!important;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.dash-view .kpi-ico{width:30px;height:30px}
+.dash-view .kpi-ico svg{width:16px;height:16px}
 .dash-view .sec-title{font-size:16px}
 .dash-view .sec-title .hint{font-size:13px}
 .dash-view .node-t{font-size:15px}
@@ -465,6 +465,10 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .dash-total{margin-left:auto;font-size:12.5px;color:var(--ink2)}
 .dash-total b{color:var(--ink);font-weight:700}
 .dash-view .dash-total{font-size:14px}
+.dash-view .cat-tabs{gap:6px;padding:5px;border-radius:10px}
+.dash-view .cat-tabs button{padding:9px 18px;font-size:14px;font-weight:600;border-radius:7px}
+.dash-view .cat-tabs button.active{font-weight:700;box-shadow:0 1px 6px rgba(0,0,0,.08)}
+.dash-view .cat-tabs button em{font-size:12px;margin-left:5px}
 .kpi-click{cursor:pointer;transition:.15s}
 .kpi-click:hover{border-color:#b9b5f0;transform:translateY(-2px);box-shadow:0 8px 20px rgba(80,76,180,.10)}
 .kpi-arrow{font-size:12px;color:var(--ink3);opacity:0;transition:.15s}
@@ -1053,6 +1057,23 @@ body{background:var(--bg);background-image:none}
 .cp-tip.small{background:#fafcfb;font-size:11px;color:var(--ink3)}
 .cp-tip b{color:#1f6b50}
 @media(max-width:980px){.cp-form{grid-template-columns:1fr}.cp-actions{width:100%;justify-content:flex-start}}
+/* V25：优惠码收款截图 拖拽/粘贴上传 + 到款确认 */
+.cp-dropzone{border:1.5px dashed var(--brand);border-radius:10px;background:#f6fcf9;padding:16px 12px;text-align:center;color:var(--ink2);cursor:pointer;transition:.15s}
+.cp-dropzone:hover,.cp-dropzone.drag{background:#eaf7f0;border-color:#18a67a}
+.cp-dropzone svg{display:block;margin:0 auto 6px;color:#009268}
+.cp-dropzone>div{font-size:12.5px;margin-bottom:4px}
+.cp-dropzone small{font-size:10.5px;color:var(--ink3)}
+.cp-filelabel{color:#009268;text-decoration:underline;cursor:pointer}
+.cp-filelabel input{display:none}
+.cp-shot-preview{margin-top:8px}
+.cp-shot-ok{font-size:11.5px;color:#0b6c46;background:#e8f7f0;border-radius:6px;padding:5px 9px;display:inline-block}
+.cp-paid-row{align-items:center}
+.cp-paid-btns{display:flex;gap:8px}
+.cp-paid-btns .btn.active{background:var(--brand-l);color:var(--brand);border-color:var(--brand)}
+/* V25：学生档案精简表格 */
+.rate-pair{font-size:10.5px;color:var(--ink3);margin-top:3px}
+.stu-star-cell{white-space:nowrap}
+
 
 /* ============ V6 · 星级治理 / 内部管理 ============ */
 .im-card{padding:18px 20px;margin-bottom:18px}
@@ -1498,6 +1519,16 @@ select{padding-right:30px;appearance:none;background-image:url("data:image/svg+x
 .dm-hit.ok .dm-hit-ico{background:#e8f7f0;color:#0b6c46}
 .dm-hit b{font-size:11px;color:#8a5b4d;font-weight:600;white-space:nowrap}
 .dm-hit.ok b{color:#0b6c46}
+/* V25：再次降星时展示的历史处理记录 */
+.dm-history{margin:9px 0 2px;border:1px solid var(--line2);background:#f7faf8;border-radius:9px;padding:9px 12px}
+.dm-history-head{font-size:12px;font-weight:600;color:var(--ink2);margin-bottom:7px}
+.dm-history-head span{font-weight:400;color:var(--ink3);font-size:11px;margin-left:6px}
+.dm-history-item{display:flex;align-items:flex-start;gap:9px;padding:6px 0;border-top:1px dashed var(--line)}
+.dm-history-item:first-of-type{border-top:none}
+.dm-history-tag{flex:none;font-size:10.5px;color:var(--ink3);background:#fff;border:1px solid var(--line2);border-radius:5px;padding:2px 6px}
+.dm-history-item div{min-width:0}
+.dm-history-item b{display:block;font-size:11.5px;color:var(--ink);font-weight:600}
+.dm-history-item em{display:block;font-style:normal;font-size:11px;color:var(--ink3);line-height:1.5;margin-top:2px}
 .dm-hit strong{font-size:16px;color:#d94f35;font-weight:800;margin-left:4px;white-space:nowrap}
 .dm-hit.ok strong{color:#0b6c46}
 .dm-hit em{display:block;font-style:normal;font-size:10.5px;color:#a08d86;margin-top:3px;line-height:1.5}
@@ -1601,6 +1632,17 @@ select{padding-right:30px;appearance:none;background-image:url("data:image/svg+x
 .ci-web-row .ci-web-url{flex:1;min-width:0}
 .ci-web-del{flex:none;width:28px;height:30px;border:1px solid var(--line);background:#fff;border-radius:6px;color:var(--ink3);cursor:pointer;font-size:12px;font-family:inherit}
 .ci-web-del:hover{border-color:#e8664d;color:#c2410c;background:#fff8f6}
+/* V25：赛事手册 / 图片附件 */
+.ci-upload{margin-bottom:9px}
+.ci-files{display:flex;flex-direction:column;gap:6px}
+.ci-file-row{display:flex;align-items:center;gap:9px;border:1px solid var(--line2);border-radius:8px;background:#fbfdfc;padding:6px 9px}
+.ci-file-ico{flex:none;width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;background:#e8f7f0;color:#0b6c46}
+.ci-file-meta{flex:1;min-width:0}
+.ci-file-meta b{display:block;font-size:11.5px;color:var(--ink);font-weight:600;word-break:break-all}
+.ci-file-meta em{display:block;font-style:normal;font-size:10.5px;color:var(--ink3);margin-top:1px}
+.ci-file-del{flex:none;width:26px;height:26px;border:1px solid var(--line);background:#fff;border-radius:6px;color:var(--ink3);cursor:pointer;font-size:12px;font-family:inherit}
+.ci-file-del:hover{border-color:#e8664d;color:#c2410c;background:#fff8f6}
+.ci-file-show{display:flex;flex-direction:column;gap:6px;max-height:180px;overflow:auto}
 
 /* ============ V23：总览近期赛事节点 ============ */
 .dn-range-hint{font-size:11px;color:var(--ink3);align-self:center;margin-left:2px}
