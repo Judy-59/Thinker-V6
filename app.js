@@ -157,7 +157,7 @@ function syncScheduleFollowUps(){
         const id='SCF-'+s.id+'-'+c.id+'-post';
         state.followUps.push({id,sid:s.id,type:'课后反馈',program:s.program,compId:null,
           date:shiftDateStr(c.date,2),
-          note:'课后2天内完成反馈并回写学情 · '+String(c.name||'').slice(0,20),
+          note:'课后2天内完成反馈并回写学情 · '+String(c.name||''),
           done:inherited.has(id)});
       }
       /* 课前提醒：仅近 1 天（今天/明天）待上课，按班级合并成一条 */
@@ -175,7 +175,7 @@ function syncScheduleFollowUps(){
     const isClass=grp.length>1 && !/^1V1/.test(g.cls);
     state.followUps.push({id,sid:g.sid,type:'课前提醒',program:g.program,compId:null,
       date:shiftDateStr(g.date,-1),
-      note:(isClass?'班课群发提醒 · ':'课前一天提醒 · ')+String(g.name||'').slice(0,20),
+      note:(isClass?'班课群发提醒 · ':'课前一天提醒 · ')+String(g.name||''),
       isClass,className:isClass?g.cls:'',memberCount:grp.length,done:inherited.has(id)});
   });
 }
@@ -999,17 +999,28 @@ function logFollowToComm(f){
   const src='SCF:'+f.id;
   if(s.logs.some(l=>l.sourceId===src))return false;
   const isPre=/课前/.test(f.type);
+  const note=String(f.note||'');
+  /* 从课表反查该课次序号（note 里的课次名可能被 slice 截断），兜底用 note 匹配 */
+  const std=(state.students||[]).find(x=>x.id===f.sid);
+  /* SCF ID 形如 SCF-{sid}-{courseId}-post，优先用 ID 精确匹配课次，避免班课同名前缀取错 */
+  const m=/^SCF-([^-]+)-(.+)-(pre|post)$/.exec(f.id);
+  const courseId=m?m[2]:null;
+  const courseObj=(std?.schedule||[]).find(c=>c.id===courseId)||(std?.schedule||[]).find(c=>('SCF-'+f.sid+'-'+c.id+'-'+(isPre?'pre':'post'))===f.id);
+  const lessonNo=courseObj?courseObj.name.match(/第\s*\d+\s*次课/)?.[0]:(note.match(/第\s*\d+\s*次课/)?.[0]||'');
+  const course=courseObj?courseObj.name.replace(/\s*·\s*第\s*\d+\s*次课.*$/,'').trim():note.replace(/^[^：]*·\s*/,'').replace(/\s*·\s*第\s*\d+\s*次课.*$/,'').trim();
+  const detail=[course,lessonNo||'本次课'].filter(Boolean).join(' · ');
   s.logs.unshift({
     date:today(),
     t:isPre?'课前提醒':'课后反馈',
-    c:(isPre?'已完成课前提醒：':'已完成课后反馈：')+String(f.note||'').replace(/^[^：]*·\s*/,''),
-    sourceId:src, auto:true
+    c:(isPre?'已完成课前提醒：':'已完成课后反馈：')+(detail||note||'本次课'),
+    sourceId:src, auto:true, lessonNo
   });
   return true;
 }
 function followTypeTag(t){
   const m=FOLLOW_MODULE[t]||'basic', idx=Math.max(0,FOLLOW_TYPES.indexOf(t));
-  return `<span class="fu-tag fu-${m} fu-${idx}">${t}</span>`;
+  const sc=t==='课前提醒'?' fu-pre':t==='课后反馈'?' fu-post':'';
+  return `<span class="fu-tag fu-${m} fu-${idx}${sc}">${t}</span>`;
 }
 /* V9：9 类任务轮流各取 1 条，避免列表被同一类逾期任务占满 */
 function pickMixed(list,perType,total){
@@ -1083,6 +1094,25 @@ function exportManagerRoster(mgr){
 
 /* ---------- V5.1 课时统计：班课去重 + 导师/学管/竞赛口径 + 导出 ---------- */
 let hoursDim='mentor', hoursComp='all', hoursQ='';
+/* V26e：课时统计时间维度 —— month(指定月) / year(指定年) / custom(日期区间) */
+let hoursRange='month', hoursMonth='', hoursYear='', hoursFrom='', hoursTo='';
+function hoursRangeInit(){
+  const d=new Date();
+  hoursMonth=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+  hoursYear=String(d.getFullYear());
+  hoursFrom=isoOffset(-30); hoursTo=today();
+}
+function hoursInRange(date){
+  const d=String(date||'').slice(0,10); if(!d)return false;
+  if(hoursRange==='year')return d.slice(0,4)===hoursYear;
+  if(hoursRange==='custom')return (!hoursFrom||d>=hoursFrom)&&(!hoursTo||d<=hoursTo);
+  return d.slice(0,7)===hoursMonth;  // month
+}
+function hoursRangeLabel(){
+  if(hoursRange==='year')return `${hoursYear} 年`;
+  if(hoursRange==='custom')return `${hoursFrom||'不限'} ~ ${hoursTo||'不限'}`;
+  const [y,m]=String(hoursMonth).split('-'); return `${y} 年 ${Number(m)} 月`;
+}
 /* 课次实例：同一「班级 + 上课日期 + 时段」视为同一堂课，班课只计一次课时 */
 /* V26c：课消以「学生档案 → 课消明细」的核销记录(s.consume)为唯一数据源。
    同一「班级 + 日期 + 时段」视为同一堂课，班课只计一次课时；出勤学生数取该堂课实到人数。 */
@@ -1091,7 +1121,7 @@ function classSessions(){
   (state.students||[]).forEach(s=>{
     const cls=s.className||'未分班', prog=s.program||'未分类', mgr=s.manager||'未分配', mentor=s.mentor||mgr;
     (s.consume||[]).forEach(r=>{
-      if(!isThisMonth(r.date))return;                       // 仅本月
+      if(!hoursInRange(r.date))return;                      // 按当前时间维度筛选
       const att=r.attendance||r.status||'';
       if(att==='未出勤(不扣课时)')return;                    // 不扣课时不产生课消
       const lessonH=Number(r.lessons)||0;
@@ -1146,7 +1176,7 @@ function renderHoursSumTable(list,dim){
     ||'<tr><td colspan="4" class="hrs-empty">当前筛选下暂无课消记录</td></tr>';
   const allStu=new Set(); list.forEach(o=>o.students.forEach(id=>allStu.add(id)));
   const foot=`<tfoot><tr class="hrs-total-row"><td>去重后合计</td><td class="hrs-num">${totalHours}</td><td class="hrs-num">${list.length}</td><td class="hrs-num">${allStu.size}</td></tr></tfoot>`;
-  return `<div class="hrs-table-wrap"><table class="tbl hrs-sum-tbl"><thead><tr><th>${dimLabel}</th><th>本月总共课消（课时）</th><th>课次数</th><th>涉及学生数</th></tr></thead><tbody>${rows}</tbody>${foot}</table></div>`;
+  return `<div class="hrs-table-wrap"><table class="tbl hrs-sum-tbl"><thead><tr><th>${dimLabel}</th><th>${saEsc(hoursRangeLabel())} · 课消（课时）</th><th>课次数</th><th>涉及学生数</th></tr></thead><tbody>${rows}</tbody>${foot}</table></div>`;
 }
 /* V25：界面只按竞赛汇总课时；明细（课节/班级/导师/时间）仅在导出 CSV 中呈现 */
 function renderHoursDetailTable(list){
@@ -1171,12 +1201,16 @@ function renderHoursPanel(){
     <div class="hrs-toolbar">
       <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="hoursQ" value="${saEsc(hoursQ)}" placeholder="搜索导师 / 竞赛 / 学管"></div>
       <div class="hrs-actions">
+        <div class="seg mini" id="hoursRange"><button data-hrange="month" class="${hoursRange==='month'?'active':''}">按月</button><button data-hrange="year" class="${hoursRange==='year'?'active':''}">按年</button><button data-hrange="custom" class="${hoursRange==='custom'?'active':''}">日期区间</button></div>
+        ${hoursRange==='month'?`<input type="month" id="hoursMonth" class="hrs-date" value="${saEsc(hoursMonth)}" title="选择月份">`:''}
+        ${hoursRange==='year'?`<input type="number" id="hoursYear" class="hrs-date" min="2020" max="2099" value="${saEsc(hoursYear)}" title="选择年份" style="width:90px">`:''}
+        ${hoursRange==='custom'?`<input type="date" id="hoursFrom" class="hrs-date" value="${saEsc(hoursFrom)}" title="开始日期"> ~ <input type="date" id="hoursTo" class="hrs-date" value="${saEsc(hoursTo)}" title="结束日期">`:''}
         <div class="seg mini" id="hoursDim"><button data-hdim="mentor" class="${hoursDim==='mentor'?'active':''}">按导师</button><button data-hdim="manager" class="${hoursDim==='manager'?'active':''}">按学管</button></div>
         <select id="hoursCompFilter" class="export-task-sel" title="按竞赛筛选"><option value="all">全部竞赛</option>${comps.map(c=>`<option value="${saEsc(c)}" ${hoursComp===c?'selected':''}>${saEsc(c)}</option>`).join('')}</select>
-        <button class="btn btn-ghost btn-sm" id="btnExportHoursAll">导出全部当月课时</button>
+        <button class="btn btn-ghost btn-sm" id="btnExportHoursAll">导出全部课时</button>
         <button class="btn btn-primary btn-sm" id="btnExportHours">导出当前筛选课时</button>
       </div></div>
-    <div class="hrs-subtitle">课时统计</div>
+    <div class="hrs-subtitle">课时统计 <span class="tag soft">${saEsc(hoursRangeLabel())}</span></div>
     <div id="hrsSumWrap">${renderHoursSumTable(list,hoursDim)}</div>
   </div>
   <div class="card hours-card" style="margin-top:16px">
@@ -1190,6 +1224,7 @@ function refreshHoursTables(){
   const sw=$('#hrsSumWrap'),dw=$('#hrsDetailWrap');
   if(sw)sw.innerHTML=renderHoursSumTable(list,hoursDim);
   if(dw)dw.innerHTML=renderHoursDetailTable(list);
+  const tag=$('#hoursPanelWrap .hrs-subtitle .tag'); if(tag)tag.textContent=hoursRangeLabel();
 }
 function refreshHoursPanel(){ const w=$('#hoursPanelWrap'); if(w)w.innerHTML=renderHoursPanel(); }
 function exportHours(scope){
@@ -1198,9 +1233,9 @@ function exportHours(scope){
   const sum=hoursSummary(list,hoursDim);
   const esc=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
   const lines=[];
-  const scopeTxt=scope==='all'?'全部竞赛 · 导出全部当月课时':`${hoursComp==='all'?'全部竞赛':hoursComp}${hoursQ?' · 搜索「'+hoursQ+'」':''} · 导出当前筛选课时`;
-  lines.push([`课时统计（${hoursDim==='mentor'?'按导师':'按学管'} · ${scopeTxt} · 本月 · 班课去重）`].map(esc).join(','));
-  lines.push([hoursDim==='mentor'?'导师':'学管','本月总共课消（课时）','课次数','涉及学生数'].map(esc).join(','));
+  const scopeTxt=scope==='all'?'全部竞赛 · 导出全部课时':`${hoursComp==='all'?'全部竞赛':hoursComp}${hoursQ?' · 搜索「'+hoursQ+'」':''} · 导出当前筛选课时`;
+  lines.push([`课时统计（${hoursDim==='mentor'?'按导师':'按学管'} · ${scopeTxt} · ${hoursRangeLabel()} · 班课去重）`].map(esc).join(','));
+  lines.push([hoursDim==='mentor'?'导师':'学管',`${hoursRangeLabel()} · 课消（课时）`,'课次数','涉及学生数'].map(esc).join(','));
   sum.forEach(o=>lines.push([o.name,o.hours,o.sessions,o.students.size].map(esc).join(',')));
   const allStu=new Set(); list.forEach(o=>o.students.forEach(id=>allStu.add(id)));
   lines.push(['去重后合计',list.reduce((a,o)=>a+o.lessons,0),list.length,allStu.size].map(esc).join(','));
@@ -1208,7 +1243,7 @@ function exportHours(scope){
   lines.push(['竞赛名称','上课时间','课时','出勤学生数','课节名称','导师','班级'].map(esc).join(','));
   list.forEach(o=>lines.push([o.program,o.date+' '+o.time,o.lessons,o.students.size,o.lesson,o.teacher,o.className].map(esc).join(',')));
   lines.push(['总共','',list.reduce((a,o)=>a+o.lessons,0),allStu.size,'','',''].map(esc).join(','));
-  downloadBlob('\uFEFF'+lines.join('\r\n'),`课时统计_${scope==='all'?'全部':hoursDim==='mentor'?'按导师':'按学管'}_${today()}.csv`,'text/csv;charset=utf-8');
+  downloadBlob('\uFEFF'+lines.join('\r\n'),`课时统计_${hoursRangeLabel().replace(/[\s~年月的]/g,'')}_${scope==='all'?'全部':hoursDim==='mentor'?'按导师':'按学管'}_${today()}.csv`,'text/csv;charset=utf-8');
   toast(`已导出 ${list.length} 堂课、${list.reduce((a,o)=>a+o.lessons,0)} 课时`);
 }
 /* ---------- V5.2：课时统计独立板块（由总览看板迁出，统计逻辑保持不变） ---------- */
@@ -2180,7 +2215,7 @@ function markLessonFeedback(raw){
       s.logs=(s.logs||[]).filter(l=>l.sourceId!=='SCF:'+id);  /* 撤销时同步删除自动沟通记录 */
     }else{
       if(!f){f={id,sid:s.id,type:'课后反馈',program:s.program,compId:null,date:shiftDateStr(c.date,2),
-        note:'课后2天内完成反馈并回写学情 · '+String(c.name||'').slice(0,20),done:false};state.followUps.push(f);}
+        note:'课后2天内完成反馈并回写学情 · '+String(c.name||''),done:false};state.followUps.push(f);}
       if(!f.done){f.done=true;logFollowToComm(f);n++;}
     }
   });
@@ -3971,6 +4006,7 @@ document.addEventListener('click',e=>{
   const bmode=e.target.closest('[data-bulk-mode]'); if(bmode){bulkConsume(bmode.dataset.bulkKey,bmode.dataset.bulkMode);return;}
   const ball=e.target.closest('[data-bulk-all]'); if(ball){bulkConsumeAll(ball.dataset.bulkAll);return;}
   /* V7 课时统计：维度切换 / 双导出（全部 / 当前筛选） */
+  const hr=e.target.closest('[data-hrange]'); if(hr){hoursRange=hr.dataset.hrange;refreshHoursPanel();return;}
   const hd=e.target.closest('[data-hdim]'); if(hd){hoursDim=hd.dataset.hdim;refreshHoursPanel();return;}
   const heh=e.target.closest('#btnExportHours'); if(heh){exportHours('filtered');return;}
   const heha=e.target.closest('#btnExportHoursAll'); if(heha){exportHours('all');return;}
@@ -4140,6 +4176,11 @@ function acceptSAFile(f){
 document.addEventListener('change',e=>{
   const fi=e.target;
   if(fi.id==='hoursCompFilter'){hoursComp=fi.value;refreshHoursPanel();return;}
+  /* V26e：课时时间维度输入（只刷表格，避免重建输入框导致焦点丢失） */
+  if(fi.id==='hoursMonth'){hoursMonth=fi.value||hoursMonth;refreshHoursTables();return;}
+  if(fi.id==='hoursYear'){hoursYear=fi.value||hoursYear;refreshHoursTables();return;}
+  if(fi.id==='hoursFrom'){hoursFrom=fi.value;refreshHoursTables();return;}
+  if(fi.id==='hoursTo'){hoursTo=fi.value;refreshHoursTables();return;}
   /* V6 内部管理：学管筛选 */
   if(fi.id==='qaMgrFilter'){qaMgr=fi.value;refreshQADetail();return;}
   if(fi.id==='perfMgrFilter'){perfMgr=fi.value;refreshPerfSection();return;}
@@ -4573,7 +4614,7 @@ function saConsume(s){
     <div class="sa-block-head"><span class="sa-block-title">课消明细</span><span class="sa-tag soft">课时核销</span>
       <span class="cs-head-actions"><button class="sa-add" data-sa-bulk="1">${ICON.check(14)} 班课点名 · 更新课消</button>${saAddBtn('consume','手动登记课消')}</span></div>
     <div class="sa-mini-metrics sa-metrics-3"><div><span>已上课次</span><b>${used}</b></div><div><span>剩余课次</span><b>${left}</b></div><div><span>总课次</span><b>${cp.total}</b></div></div>
-    <div class="cs-section-title">待确认消课 <span>按课表自动匹配导师与课时 · 已上课次中选择出勤情况完成核销（正常出勤 / 迟到 / 未出勤）；已上课次与课程进度同源</span></div>
+    <div class="cs-section-title">待确认消课</div>
     ${pendingHTML}
     <div class="cs-section-title">已核销记录 <span>可手动二次修改 / 删除</span></div>
     ${rows?`<div class="sa-table-wrap"><table class="sa-table"><thead><tr><th>核销日期</th><th>课节</th><th>导师</th><th>课时</th><th>出勤情况</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div>`:saEmpty('还没有课消记录','点击上方出勤按钮或「手动登记课消」')}
@@ -4905,6 +4946,7 @@ function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show'
 
 /* ---------- INIT ---------- */
 function init(){
+  hoursRangeInit();   /* V26e：课时统计时间维度默认值 */
   const bm=$('#brandMark'); if(bm) bm.innerHTML=ICON.book(22);
   $('#syncTime').textContent=state.lastSync||'--:--';
   $('#navStudentCount').textContent=state.students.length;
