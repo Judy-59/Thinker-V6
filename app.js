@@ -69,26 +69,12 @@ function classNameOf(s,i){
   if(catOf(s)==='research') return `${year}年${p}科研${1+(seed%5)}班${mmdd}`;
   return `${year}年${p}基础班${mmdd}`;
 }
-/* V9 学管标准任务：9 类按业务归属分派到三个模块，不再全部算作基础服务 */
-const FOLLOW_TYPES = [
-  '报名跟进','准考证下载','考前提醒','作品提交',                       // 赛事任务
-  '每周错题归因更新','连续缺勤补课方案','模考下滑三方沟通',             // 学习动态管理任务
-  '课前提醒','课后反馈'                                               // 基础服务
-];
-const FOLLOW_MODULE = {
-  '报名跟进':'race','准考证下载':'race','考前提醒':'race','作品提交':'race',
-  '每周错题归因更新':'dynamic','连续缺勤补课方案':'dynamic','模考下滑三方沟通':'dynamic',
-  '课前提醒':'basic','课后反馈':'basic'
-};
+/* V26：仅保留课前提醒/课后反馈两类按课表自动生成的基础服务任务；
+   其余赛事服务/星级动态/学情动作一律通过「赛事与任务 → 任务发布」手动发布后生成。 */
+const FOLLOW_TYPES = ['课前提醒','课后反馈'];
+const FOLLOW_MODULE = { '课前提醒':'basic','课后反馈':'basic' };
 const MODULE_TYPES = m => FOLLOW_TYPES.filter(t=>FOLLOW_MODULE[t]===m);
 const FOLLOW_NOTE = {
-  '报名跟进':'确认报名状态、材料是否齐全',
-  '准考证下载':'核对准考证信息并下载、发到学生与家长',
-  '考前提醒':'考前确认考场、时间、证件与携带物品',
-  '作品提交':'催交参赛作品并核对格式与提交回执',
-  '每周错题归因更新':'按周更新错题归因到知识点两层，给出改进动作',
-  '连续缺勤补课方案':'连续缺勤后排出补课时间并同步家长与导师',
-  '模考下滑三方沟通':'模考成绩下滑时发起学管-导师-家长三方沟通',
   '课前提醒':'课前 24h 提醒到课并确认预习任务',
   '课后反馈':'课后收集反馈并回写学情记录'
 };
@@ -125,33 +111,10 @@ function defaultTaxonomy(){
     rules:[]
   };
 }
-/* 学习动态管理任务：按星级配置，可在赛事与任务页实时编辑 */
+/* V26：星级动态规则已移除，任务统一通过「赛事与任务 → 任务发布」生成；
+   仅保留手动配置的促签任务。 */
 function defaultTaskModules(){
-  const mk=(star,items)=>items.map((x,i)=>({id:star+(i+1),title:x[0],note:x[1],dueDays:x[2],freq:x[3]||''}));
-  return {
-    dynamic:{
-      three:mk('D3',[
-        ['主动触达 ≥1 次（学管先发起）','学管先发起，在动态记录中留痕',2,'每周'],
-        ['证据型反馈给家长 1 条（带数字与对比）','反馈含出勤/作业/正确率数字与前后对比',3,'每周'],
-        ['作业拆解到周、错题归因更新','按周拆作业；错题归因更新到知识点两层',5,'每周'],
-        ['出分 24 小时内：解析 + 估分 + 下一步','出分后 24h 内完成解析、估分与下一步规划',7,'节点触发']
-      ]),
-      two:mk('D2',[
-        ['主动触达 1 次（提醒 + 反馈二合一）','一次触达同时完成提醒与反馈',2,'每周'],
-        ['作业催收（要带“具体欠哪次”）','催收内容写明具体欠交的作业次数',3,'每周'],
-        ['拆小任务到“最小可完成单元”','把任务拆到学生当天可完成的最小动作',5,'每周'],
-        ['证据型反馈每 2 周 1 次','反馈带数字与对比，双周一次',10,'双周'],
-        ['出分 48 小时内反馈','出分后 48h 内完成成绩反馈',7,'节点触发']
-      ]),
-      one:mk('D1',[
-        ['不做个性化跟进（不反复电话催促）','按统一节奏执行，不做个性化反复催促',3,'规则'],
-        ['家长不回也照发，免责留痕','持续发送并保留免责留痕',4,'规则'],
-        ['报名 / 考试 / 出分节点照发（免责留痕）','节点信息按模板照发并留痕',5,'节点触发'],
-        ['连续 3 次无回应 → 沟通前端是否需要介入','达成条件后联系前端评估介入',7,'条件触发']
-      ])
-    },
-    promo:[]
-  };
+  return {promo:[]};
 }
 
 /* ---------- 辅助 ---------- */
@@ -172,56 +135,48 @@ function shiftDateStr(s,n){
 function makeFollowUps(data){
   const out=[]; let i=0;
   const push=(type,sid,compId,date)=>out.push({id:'F'+(++i),type,sid,compId,date,note:FOLLOW_NOTE[type],done:false});
-  (data.competitions||[]).filter(c=>c.status==='on').forEach(c=>{
-    let si=0;
-    (data.students||[]).filter(s=>s.program===c.program).forEach(s=>{
-      const k=si++;
-      const sign=c.nodes.find(n=>/报名|组队|选题/.test(n.n));
-      const next=c.nodes.find(n=>!n.done)||c.nodes[c.nodes.length-1];
-      const signDate=sign?.date||today(), nextDate=next?.date||today();
-      push('报名跟进',s.id,c.id,shiftDateStr(signDate,-3));
-      push('准考证下载',s.id,c.id,shiftDateStr(nextDate,-5));
-      push('考前提醒',s.id,c.id,shiftDateStr(nextDate,-1));
-      push('作品提交',s.id,c.id,shiftDateStr(nextDate,1));
-      push('课前提醒',s.id,c.id,shiftDateStr(nextDate,-1));
-      push('课后反馈',s.id,c.id,shiftDateStr(today(),1+(k%3)));
-    });
-  });
-  (data.students||[]).forEach((s,idx)=>{
-    push('每周错题归因更新',s.id,null,shiftDateStr(today(),1+(idx%3)));
-    push('连续缺勤补课方案',s.id,null,shiftDateStr(today(),2+(idx%4)));
-    push('模考下滑三方沟通',s.id,null,shiftDateStr(today(),3+(idx%5)));
-  });
+  /* V26：赛事服务 / 学情动作不再自动生成，统一走任务发布；
+     课前提醒/课后反馈由 syncScheduleFollowUps() 按课表生成，此处仅保留函数签名兼容。 */
   return out;
 }
 /* V25：课前提醒(课前1天)/课后反馈(课后2天内)按课表逐次生成，完成底线写进口径说明。
    用固定 ID 保证幂等；替换旧的静态基础服务任务；已完成状态沿用旧记录按 sid+type 继承。 */
+/* V26b：课前提醒按班级合并（发学生群，只显示班级名），仅保留最近一次待上课的课前1天；
+   课后反馈仍逐学生。用固定 ID 保证幂等，已完成状态按精确 ID 继承。 */
 function syncScheduleFollowUps(){
   if(!Array.isArray(state.followUps))state.followUps=[];
-  /* 旧静态课前/课后（赛事内生成的带 compId，保留；这里只处理无 compId 的旧静态项） */
-  const inherited=new Set(state.followUps.filter(f=>f.done&&!f.compId&&/课前提醒|课后反馈/.test(f.type)).map(f=>f.sid+'|'+f.type));
-  state.followUps=state.followUps.filter(f=>f.compId||!/课前提醒|课后反馈/.test(f.type));
+  const inherited=new Set(state.followUps.filter(f=>f.done&&/^SCF-/.test(f.id)).map(f=>f.id));
+  state.followUps=state.followUps.filter(f=>f.compId||!/课前提醒|课后反馈/.test(f.type)||(f.done&&/^SCF-/.test(f.id)));
+  const classPre=new Map();  // key=班级|日期|时段 → 班课课前提醒聚合
   (state.students||[]).forEach(s=>{
     (s.schedule||[]).forEach(c=>{
       if(!c.date)return;
       const du=daysUntil(c.date);
-      /* 课前提醒：未来 30 天内的课，课前 1 天提醒 */
-      if(du>=-1&&du<=30){
-        const id='SCF-'+s.id+'-'+c.id+'-pre';
-        state.followUps.push({id,sid:s.id,type:'课前提醒',program:s.program,compId:null,
-          date:shiftDateStr(c.date,-1),
-          note:'课前一天提醒到课并确认预习任务 · '+String(c.name||'').slice(0,20),
-          done:inherited.has(s.id+'|课前提醒')});
-      }
-      /* 课后反馈：近 7 天内已上的课，课后 2 天内完成反馈 */
+      /* 课后反馈：近 7 天内已上的课，课后 2 天内完成，逐学生 */
       if(du<0&&du>=-7){
         const id='SCF-'+s.id+'-'+c.id+'-post';
         state.followUps.push({id,sid:s.id,type:'课后反馈',program:s.program,compId:null,
           date:shiftDateStr(c.date,2),
           note:'课后2天内完成反馈并回写学情 · '+String(c.name||'').slice(0,20),
-          done:inherited.has(s.id+'|课后反馈')});
+          done:inherited.has(id)});
+      }
+      /* 课前提醒：仅近 1 天（今天/明天）待上课，按班级合并成一条 */
+      if(du>=0&&du<=1){
+        const cls=s.className||('1V1 · '+s.name);
+        const key=[cls,c.date,c.time||''].join('|');
+        if(!classPre.has(key))classPre.set(key,{sid:s.id,cls,date:c.date,time:c.time||'',name:c.name,program:s.program});
       }
     });
+  });
+  let ci=0;
+  classPre.forEach(g=>{
+    const id='SCF-CLASS-'+(ci++);
+    const grp=(state.students||[]).filter(x=>(x.className||('1V1 · '+x.name))===g.cls);
+    const isClass=grp.length>1 && !/^1V1/.test(g.cls);
+    state.followUps.push({id,sid:g.sid,type:'课前提醒',program:g.program,compId:null,
+      date:shiftDateStr(g.date,-1),
+      note:(isClass?'班课群发提醒 · ':'课前一天提醒 · ')+String(g.name||'').slice(0,20),
+      isClass,className:isClass?g.cls:'',memberCount:grp.length,done:inherited.has(id)});
   });
 }
 function rateColor(v){ return v>=90?'var(--green)':v>=60?'var(--gold)':'var(--red)'; }
@@ -814,6 +769,9 @@ let calMonthOffset=0, calDay='', calQ='', calStudent='all', calOnlyPending=false
 const PUB_TYPES=[['race','赛事任务'],['basic','基础服务'],['dynamic','动态管理任务'],['renew','续费跟进']];
 const PUB_SCOPES=[['all','全部学生'],['program','项目'],['class','班级'],['student','指定学生']];
 const PUB_SCOPE_LABEL={all:'全部学生',program:'项目',class:'班级',student:'指定学生'};
+/* V26：发布任务可叠加星级多选（值=学生 star 字段，0=待定档） */
+const PUB_STARS=[['3','★★★ 三星'],['2','★★ 二星'],['1','★ 一星'],['0','待定档']];
+const PUB_STAR_LABEL={3:'三星',2:'二星',1:'一星',0:'待定档'};
 /* 任务发布记录：{id,type,title,note,due,scope,scopeValue,sids,createdAt} —— 发布后按范围展开到学生待办 */
 /* 续费跟进不在九类标准任务内，独立成模块，避免污染既有统计口径 */
 
@@ -886,6 +844,18 @@ function load(){
         attendance:'未出勤(扣课时)',status:'未出勤(扣课时)',source:'手动登记'});
       s.attSeeded=true;
     }
+    /* V26c：课消以档案核销记录为准 —— 一次性为本月「已完成」课表课次补正常出勤核销（幂等，带 scheduleId）。
+       这样档案课消与课表一致，课时统计有据可查；班课按班级+日期+时段在统计层去重。 */
+    if(!s.consumeSeeded){
+      const owned=new Set((s.consume||[]).map(r=>r.scheduleId).filter(Boolean));
+      (s.schedule||[]).forEach(c=>{
+        if(c.status!=='已完成'||!isThisMonth(c.date)||owned.has(c.id))return;
+        s.consume.push({date:c.date,time:c.time,lesson:c.name,lessons:String(scheduleHours(c.time)),
+          teacher:c.teacher||s.mentor||s.manager,note:c.name,scheduleId:c.id,
+          attendance:c.attendance||'正常出勤',status:c.attendance||'正常出勤',source:'课表自动匹配'});
+      });
+      s.consumeSeeded=true;
+    }
   });
   /* V5.2 优惠码：老数据补齐示例码池；V7 仅保留 NEC / BPA / SIC 三个竞赛，三竞赛不齐则重置为示例码池 */
   if(!Array.isArray(data.coupons)) data.coupons=seedCoupons(data);
@@ -906,7 +876,13 @@ function load(){
     }
   }
   const dm=defaultTaskModules();
-  data.taskModules={...dm,...(data.taskModules||{}),dynamic:{...dm.dynamic,...(data.taskModules?.dynamic||{})}};
+  data.taskModules={...dm,...(data.taskModules||{})};
+  delete data.taskModules.dynamic;   // V26：星级动态规则不再使用
+  /* V26：一次性清理历史自动生成的赛事服务/学情动作任务，只保留按课表的课前提醒/课后反馈、发布任务与促签任务 */
+  if(!data.taskV26Migrated){
+    data.followUps=(data.followUps||[]).filter(f=>f.type==='课前提醒'||f.type==='课后反馈');
+    data.taskV26Migrated=true;
+  }
   /* 任务发布：独立记录，老数据补空 */
   if(!Array.isArray(data.publishedTasks))data.publishedTasks=[];
   /* V6：评级通知 / 降星审批工单 / 任务完成日（老数据迁移补齐） */
@@ -927,6 +903,23 @@ function load(){
     data.commTypeMemory=[...new Set([...preset,...hist])];
   }
   data.calV25Migrated=true;   // V25 课表错峰迁移只跑一次
+  /* V26d：优惠码老状态迁移为流程状态 */
+  (data.coupons||[]).forEach(c=>{c.status=cpNormStatus(c);});
+  /* V26c：老数据补档案核销记录（本月已完成课表课次），一次迁移；课消统计改以档案记录为准 */
+  if(!data.consumeV26Migrated){
+    (data.students||[]).forEach(s=>{
+      s.consume=s.consume||[];
+      const owned=new Set(s.consume.map(r=>r.scheduleId).filter(Boolean));
+      (s.schedule||[]).forEach(c=>{
+        if(c.status!=='已完成'||!isThisMonth(c.date)||owned.has(c.id))return;
+        s.consume.push({date:c.date,time:c.time,lesson:c.name,lessons:String(scheduleHours(c.time)),
+          teacher:c.teacher||s.mentor||s.manager,note:c.name,scheduleId:c.id,
+          attendance:c.attendance||'正常出勤',status:c.attendance||'正常出勤',source:'课表自动匹配'});
+      });
+      s.consumeSeeded=true;
+    });
+    data.consumeV26Migrated=true;
+  }
   state=data;
   /* V18：评分依据统一为次数口径 —— 历史通知按当前学生教务明细重算指标与依据文本 */
   (data.ratingNotices||[]).forEach(n=>{
@@ -997,6 +990,23 @@ function followUpItems(){
   });
   return out;
 }
+/* V26：完成课前提醒/课后反馈后，自动在学生沟通记录形成一条动态（幂等：按 sourceId 去重） */
+function logFollowToComm(f){
+  if(!f||!/课前提醒|课后反馈/.test(f.type))return false;
+  if(f.isClass)return false;   /* 班课课前提醒发学生群，不写入单个学生沟通记录 */
+  const s=(state.students||[]).find(x=>x.id===f.sid); if(!s)return false;
+  s.logs=s.logs||[];
+  const src='SCF:'+f.id;
+  if(s.logs.some(l=>l.sourceId===src))return false;
+  const isPre=/课前/.test(f.type);
+  s.logs.unshift({
+    date:today(),
+    t:isPre?'课前提醒':'课后反馈',
+    c:(isPre?'已完成课前提醒：':'已完成课后反馈：')+String(f.note||'').replace(/^[^：]*·\s*/,''),
+    sourceId:src, auto:true
+  });
+  return true;
+}
 function followTypeTag(t){
   const m=FOLLOW_MODULE[t]||'basic', idx=Math.max(0,FOLLOW_TYPES.indexOf(t));
   return `<span class="fu-tag fu-${m} fu-${idx}">${t}</span>`;
@@ -1048,44 +1058,53 @@ function renderManagerPanel(){
     <div class="mgr-foot">当前服务人数 = 服务状态「服务中」；当月新签 / 结项按签约、结项日期归属月份统计。</div>
   </div>`;
 }
+/* V26：学管服务数据导出为多 Sheet Excel（SpreadsheetML）：当前服务 / 当月新签 / 当月结项 */
 function exportManagerRoster(mgr){
   const all=state.students.slice().sort(compareStudents);
   const list=mgr==='__all__'?all:all.filter(s=>(s.manager||'未分配')===mgr);
-  const head=['组别','学管','学生','竞赛线','班级','服务状态','签约日期','结项日期','开课通知时间'];
-  const esc=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
   const gmap={}; managerStats().forEach(o=>{gmap[o.manager]=o.group;});
-  const csv='\uFEFF'+[head,...list.map(s=>[gmap[s.manager]||'—',s.manager,s.name,s.program,s.className,s.serviceStatus,s.signDate,s.endDate,s.startNotice].map(esc))].map(r=>r.join(',')).join('\r\n');
-  downloadBlob(csv,`学管服务名单_${mgr==='__all__'?'全部':mgr}_${today()}.csv`,'text/csv;charset=utf-8');
-  toast(`已导出 ${list.length} 位学生名单`);
+  const head=['组别','学管','学生','竞赛线','班级','服务状态','签约日期','结项日期','开课通知时间'];
+  const sheets=[
+    ['当前服务',list.filter(s=>s.serviceStatus==='服务中')],
+    ['当月新签',list.filter(s=>isThisMonth(s.signDate))],
+    ['当月结项',list.filter(s=>s.serviceStatus==='正常结项'&&isThisMonth(s.endDate))]
+  ];
+  const xe=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const cell=v=>`<Cell><Data ss:Type="String">${xe(v)}</Data></Cell>`;
+  const xml='<?xml version="1.0" encoding="UTF-8"?>'+
+    '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">'+
+    sheets.map(([name,rows])=>`<Worksheet ss:Name="${xe(name)}"><Table>`+
+      `<Row>${head.map(cell).join('')}</Row>`+
+      rows.map(s=>`<Row>${[gmap[s.manager]||'—',s.manager,s.name,s.program,s.className,s.serviceStatus,s.signDate,s.endDate,s.startNotice].map(cell).join('')}</Row>`).join('')+
+      `</Table></Worksheet>`).join('')+'</Workbook>';
+  downloadBlob('\uFEFF'+xml,`学管服务数据_${mgr==='__all__'?'全部':mgr}_${today()}.xls`,'application/vnd.ms-excel;charset=utf-8');
+  toast(`已导出三个工作表：${sheets.map(([n,r])=>n+' '+r.length+' 人').join(' / ')}`);
 }
 
 /* ---------- V5.1 课时统计：班课去重 + 导师/学管/竞赛口径 + 导出 ---------- */
 let hoursDim='mentor', hoursComp='all', hoursQ='';
 /* 课次实例：同一「班级 + 上课日期 + 时段」视为同一堂课，班课只计一次课时 */
+/* V26c：课消以「学生档案 → 课消明细」的核销记录(s.consume)为唯一数据源。
+   同一「班级 + 日期 + 时段」视为同一堂课，班课只计一次课时；出勤学生数取该堂课实到人数。 */
 function classSessions(){
   const map=new Map();
   (state.students||[]).forEach(s=>{
     const cls=s.className||'未分班', prog=s.program||'未分类', mgr=s.manager||'未分配', mentor=s.mentor||mgr;
-    (s.schedule||[]).forEach(c=>{
-      if(c.status!=='已完成'||!isThisMonth(c.date))return;
-      const key=[cls,c.date,c.time||''].join('|');
-      if(!map.has(key))map.set(key,{key,program:prog,className:cls,date:c.date,time:c.time||'',
-        lesson:c.name||cls,lessons:scheduleHours(c.time),teacher:c.teacher||mentor,
+    (s.consume||[]).forEach(r=>{
+      if(!isThisMonth(r.date))return;                       // 仅本月
+      const att=r.attendance||r.status||'';
+      if(att==='未出勤(不扣课时)')return;                    // 不扣课时不产生课消
+      const lessonH=Number(r.lessons)||0;
+      if(lessonH<=0)return;                                 // 0 课时不计
+      /* 班课按班级+日期+时段聚合（含上课时间）；1V1 用学生标识避免误并 */
+      const is1v1=/^1V1/.test(cls);
+      const key=[is1v1?('STU:'+s.id):cls, r.date, r.time||''].join('|');
+      if(!map.has(key))map.set(key,{key,program:prog,className:cls,date:r.date,time:r.time||'',
+        lesson:r.lesson||cls,lessons:lessonH,teacher:r.teacher||mentor,
         students:new Set(),managers:new Set()});
       const o=map.get(key);
-      if(!/未出勤/.test(c.attendance||'')) o.students.add(s.id);  // V5.2：已标记未出勤的学生不计入出勤人数
+      if(!/未出勤/.test(att))o.students.add(s.id);           // 未出勤(扣课时)计课时但不计实到
       o.managers.add(mgr);
-    });
-    /* 手动登记 / 课表外的已核销记录也计入，避免漏统计 */
-    (s.consume||[]).forEach(r=>{
-      if(!isThisMonth(r.date))return;
-      if(r.attendance==='未出勤(不扣课时)')return;               // V5.2：不扣课时不产生课消
-      if(r.scheduleId&&(s.schedule||[]).some(c=>c.id===r.scheduleId))return; // 已在课表统计，不重复
-      const key=['MANUAL',s.id,r.date,r.time||'',r.lesson||''].join('|');
-      if(!map.has(key))map.set(key,{key,program:prog,className:cls,date:r.date,time:r.time||'',
-        lesson:r.lesson||r.note||'手动登记课消',lessons:Number(r.lessons)||2,teacher:r.teacher||mentor,
-        students:new Set([s.id]),managers:new Set([mgr])});
-      else map.get(key).students.add(s.id);
     });
   });
   return [...map.values()].sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.time).localeCompare(String(b.time)));
@@ -1148,8 +1167,6 @@ function renderHoursPanel(){
   const comps=hoursCompOptions();
   if(hoursComp!=='all'&&!comps.includes(hoursComp))hoursComp='all';
   const list=hoursFiltered();
-  const dimLabel=hoursDim==='mentor'?'导师':'学管';
-  const scope=`${dimLabel} · ${hoursComp==='all'?'全部竞赛':hoursComp} · 本月 · 班课去重`;
   return `<div class="card hours-card">
     <div class="hrs-toolbar">
       <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="hoursQ" value="${saEsc(hoursQ)}" placeholder="搜索导师 / 竞赛 / 学管"></div>
@@ -1159,11 +1176,12 @@ function renderHoursPanel(){
         <button class="btn btn-ghost btn-sm" id="btnExportHoursAll">导出全部当月课时</button>
         <button class="btn btn-primary btn-sm" id="btnExportHours">导出当前筛选课时</button>
       </div></div>
-    <div class="hrs-subtitle" id="hrsScopeTitle">课时统计（${scope}）</div>
+    <div class="hrs-subtitle">课时统计</div>
     <div id="hrsSumWrap">${renderHoursSumTable(list,hoursDim)}</div>
-    <div class="hrs-subtitle">课消明细 <span class="hint">按竞赛汇总 · 逐课节明细请导出 CSV</span></div>
+  </div>
+  <div class="card hours-card" style="margin-top:16px">
+    <div class="hrs-subtitle">课消明细</div>
     <div id="hrsDetailWrap">${renderHoursDetailTable(list)}</div>
-    <div class="hrs-foot">口径：仅统计课表中「已完成」课次与手动登记的本月课消；同一「班级 + 上课日期 + 时段」视为同一堂课，班课只计一次课时，出勤学生数为该堂课实到人数（课消中标为「未出勤」的学生不计入，「未出勤(不扣课时)」不产生课消）。汇总表末行「去重后合计」为全局课消；明细末行「总共」的课时为筛选后课消合计、出勤学生数为涉及上课的去重学生人数。</div>
   </div>`;
 }
 /* 搜索框输入时只刷新两张表，避免重建导致输入焦点丢失 */
@@ -1224,7 +1242,7 @@ function renderRatingNoticeSection(){
     <td class="im-ops"><button class="btn btn-ghost btn-sm" data-rn-detail="${saEsc(n.id)}">评级依据 →</button>${n.read?'':`<button class="btn btn-ghost btn-sm" data-rn-read="${saEsc(n.id)}">标记已读</button>`}</td>
   </tr>`}).join('')||'<tr><td colspan="7" class="im-empty">当前筛选下暂无评级通知</td></tr>';
   return `<div class="card im-card rn-card">
-    <div class="sec-head"><div class="sec-title">评级通知 <span class="hint">新学生被评级后自动告知学管并说明评级依据</span></div>
+    <div class="sec-head"><div class="sec-title">评级通知</div>
       <div class="seg mini" id="noticeFilter"><button data-nf="unread" class="${noticeFilter==='unread'?'active':''}">未读 ${unread}</button><button data-nf="all" class="${noticeFilter==='all'?'active':''}">全部 ${all.length}</button></div></div>
     <div class="im-tip">${ICON.check(14)} <span>满 2 节课系统首次定星 + 星级上升时通知</span></div>
     <div class="im-table-wrap"><table class="tbl rn-tbl"><thead><tr><th>学生</th><th>负责学管</th><th>评级结果</th><th>评分</th><th>通知日期</th><th>告知状态</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div>
@@ -1318,7 +1336,7 @@ function renderDemotionSection(){
       </div></div>`;
   }).join('')||'<div class="im-empty">当前无未结案的降星审批工单，所有学生星级稳定。</div>';
   return `<div class="card im-card dm-card">
-    <div class="sec-head"><div class="sec-title">降星审批 <span class="hint">触发不直接降 · 学管计划 → 主管确认动作 → 学管写执行反馈 → 主管确认是否降星</span></div>
+    <div class="sec-head"><div class="sec-title">降星审批</div>
       <div class="seg mini" id="starRole"><button data-role="manager" class="${starRole==='manager'?'active':''}">学管视角</button><button data-role="supervisor" class="${starRole==='supervisor'?'active':''}">主管视角</button></div></div>
     <div class="dm-list">${rows}</div>
     ${all.length>10?`<div class="list-foot"><span>显示前 10 条 · 共 ${all.length} 条工单</span></div>`:''}
@@ -1486,7 +1504,6 @@ function renderQASection(){
   return `<div class="card im-card qa-card">
     <div class="sec-head"><div class="sec-title">质检板块 <span class="hint">学管 · 任务完成超时次数明细</span></div>
       <button class="btn btn-primary btn-sm" id="btnExportQA">导出质检明细</button></div>
-    <div class="im-tip">${ICON.clock(14)} <span>统计口径：任务已过截止日仍未完成（逾期未完成），或已完成但完成日期晚于截止日（完成超时），各计 1 次；按负责学管汇总，可下钻到学生与任务明细。</span></div>
     <div class="im-subtitle">学管超时汇总 <span class="hint">共 ${all.length} 次超时 · ${sum.length} 位学管</span></div>
     <div class="im-table-wrap"><table class="tbl im-tbl"><thead><tr><th>学管</th><th>超时次数</th><th>完成超时</th><th>逾期未完成</th><th>涉及学生数</th><th>涉及任务数</th><th>明细</th></tr></thead><tbody>${sumRows}</tbody></table></div>
     <div class="im-subtitle">超时明细 <span class="hint">按超时天数降序</span></div>
@@ -1529,7 +1546,6 @@ function renderPerfSection(){
     <div class="sec-head"><div class="sec-title">学管绩效板块 <span class="hint">课消明细 + 服务学生明细</span></div>
       <span class="im-actions"><select id="perfMgrFilter" class="export-task-sel">${imMgrOptions(perfMgr)}</select>
         <button class="btn btn-primary btn-sm" id="btnExportPerf">导出绩效明细</button></span></div>
-    <div class="im-tip">${ICON.chart(14)} <span>按学管汇总本月课消与服务学生；服务学生明细按「项目 - 本月在服务人数 - 本月新签人数 - 本月结项人数」统计，点击数字可查看对应学生名单。</span></div>
     <div class="im-subtitle">学管 - 本月课消明细 <span class="hint">${perfMgr==='all'?'全部学管':saEsc(perfMgr)} · 共 ${hours} 课时 / ${list.length} 堂课（班课去重）· 涉及 ${stuSet.size} 名学生 · 按竞赛汇总</span></div>
     <div class="im-table-wrap"><table class="tbl im-tbl"><thead><tr><th>竞赛名称</th><th>课时</th><th>课次数</th><th>涉及学生数</th></tr></thead><tbody>${sessRows}</tbody>
       <tfoot><tr class="im-total-row"><td>合计</td><td class="im-num">${hours}</td><td class="im-num">${list.length}</td><td class="im-num">${stuSet.size}</td></tr></tfoot></table></div>
@@ -1605,7 +1621,7 @@ function renderIMQASection(){
     <td><button class="btn btn-ghost btn-sm" data-imqaview="${saEsc(o.manager)}">明细 →</button></td></tr>`).join('')
     ||'<tr><td colspan="6" class="im-empty">暂无超时记录</td></tr>';
   return `<div class="card im-card">
-    <div class="sec-head"><div class="sec-title">任务质检 <span class="hint">按组别 · 学管师统计 · 即将超时为最后一天</span></div>
+    <div class="sec-head"><div class="sec-title">任务质检</div>
       <button class="btn btn-primary btn-sm" id="btnExportIMQA">导出明细</button></div>
     <div class="im-table-wrap"><table class="tbl im-tbl"><thead><tr><th>组别</th><th>学管师</th><th>即将超时（最后一天）</th><th>完成超时</th><th>逾期未完成</th><th>明细</th></tr></thead><tbody>${rows}</tbody></table></div>
   </div>`;
@@ -1682,8 +1698,8 @@ function exportIMConsume(){
 }
 function renderInternal(view){
   /* V25：质检 / 学管绩效两个独立导航保留原明细页；「内部管理」聚合页改为简化版 */
-  if(view==='qa')return `<div class="page-head"><div class="page-title">质检</div><div class="page-desc">按学管统计任务完成超时次数，下钻到学生 / 任务 / 竞赛明细，支持筛选与导出。</div></div>${renderQASection()}`;
-  if(view==='performance')return `<div class="page-head"><div class="page-title">学管绩效</div><div class="page-desc">按学管汇总本月课消明细与服务学生明细。</div></div><div id="perfSectionWrap">${renderPerfSection()}</div>`;
+  if(view==='qa')return `<div class="page-head"><div class="page-title">质检</div></div>${renderQASection()}`;
+  if(view==='performance')return `<div class="page-head"><div class="page-title">学管绩效</div></div><div id="perfSectionWrap">${renderPerfSection()}</div>`;
   return `<div class="page-head"><div class="page-title">内部管理</div></div>
     ${renderManagerPanel()}
     ${renderIMQASection()}
@@ -1692,6 +1708,21 @@ function renderInternal(view){
 
 /* ---------- V5.2：优惠码管理 —— 赛季采购 · 表格导入 · 使用登记 ---------- */
 let cpQ='', cpComp='all', cpStatus='all', cpShotData='', cpShotName='', cpPaid=false;
+/* V26d：优惠码流程角色 —— 助理导入/核销到款/结算财务，学管仅使用登记（收款到助理码） */
+let cpRole='manager';   // 'manager'=学管, 'assistant'=助理
+const CP_STATUS={unused:'未使用',pending:'待核销',paid:'已到款',settled:'已结算'};
+const CP_STATUS_ORDER=['未使用','待核销','已到款','已结算'];
+function cpNormStatus(c){
+  const st=c.status;
+  if(st==='已结算')return '已结算';
+  if(st==='已到款'||st==='已使用')return '已到款';   // 老数据「已使用」视作已到款
+  if(st==='待到账'||st==='待核销')return '待核销';
+  return '未使用';
+}
+function cpStatusTag(st){
+  const tone=st==='已结算'?'green':st==='已到款'?'green':st==='待核销'?'amber':'soft';
+  return `<span class="tag ${tone}">${saEsc(st)}</span>`;
+}
 function seedCoupons(data){
   /* V7：优惠码仅面向 NEC / BPA / SIC 三个竞赛 */
   const out=[];
@@ -1702,7 +1733,7 @@ function seedCoupons(data){
         code:p+'-2026-'+String(i+1).padStart(2,'0'),season:'2026 赛季',
         usedBy:used?['张同学','李同学','王同学','陈同学'][(pi+i)%4]:'',
         payShot:used?'local://收款截图.png':'',payShotName:used?'收款截图.png':'',
-        payTime:used?monthDate(4+(pi+i)%18)+' 14:30':'',note:'',status:used?'已使用':'未使用'});
+        payTime:used?monthDate(4+(pi+i)%18)+' 14:30':'',note:'',status:used?'已到款':'未使用'});
     }
   });
   return out;
@@ -1711,7 +1742,7 @@ function couponList(){
   const q=cpQ.trim().toLowerCase();
   return (state.coupons||[]).filter(c=>{
     const hay=(String(c.code||'')+' '+String(c.program||'')+' '+String(c.usedBy||'')+' '+String(c.note||'')).toLowerCase();
-    return (!q||hay.includes(q))&&(cpComp==='all'||c.program===cpComp)&&(cpStatus==='all'||c.status===cpStatus);
+    return (!q||hay.includes(q))&&(cpComp==='all'||c.program===cpComp)&&(cpStatus==='all'||cpNormStatus(c)===cpStatus);
   });
 }
 function couponShot(c){
@@ -1723,7 +1754,7 @@ function renderCouponSummary(){
   /* V7：固定按 NEC / BPA / SIC 三个竞赛汇总 */
   return COUPON_COMPS.map(p=>{
     const list=(state.coupons||[]).filter(c=>c.program===p);
-    const used=list.filter(c=>c.status==='已使用').length;
+    const used=list.filter(c=>cpNormStatus(c)!=='未使用').length;
     return `<div class="cp-chip"><b>${saEsc(p)}</b><span>${list.length} 个码 · 已用 ${used}</span></div>`;
   }).join('');
 }
@@ -1736,12 +1767,15 @@ function renderCouponTable(){
     <td>${c.usedBy?saEsc(c.usedBy):'<span class="cp-dim">—</span>'}</td>
     <td>${couponShot(c)}</td>
     <td>${c.payTime?saEsc(c.payTime):'<span class="cp-dim">—</span>'}</td>
-    <td><span class="tag ${/已使用|已到款/.test(c.status)?'green':c.status==='待到账'?'amber':'soft'}">${saEsc(c.status||'未使用')}</span></td>
+    <td>${cpStatusTag(cpNormStatus(c))}</td>
     <td class="cp-note" title="${saEsc(c.note||'')}">${saEsc(c.note||'—')}</td>
-    <td class="cp-ops">
-      <button class="btn btn-primary btn-sm" data-cp-use="${saEsc(c.id)}">${c.status==='已使用'?'编辑使用':'登记使用'}</button>
-      <button class="btn btn-ghost btn-sm" data-cp-edit="${saEsc(c.id)}">编辑</button>
-      <button class="btn btn-ghost btn-sm" data-cp-del="${saEsc(c.id)}">删除</button>
+    <td class="cp-ops">${cpRole==='manager'
+      ? `<button class="btn btn-primary btn-sm" data-cp-use="${saEsc(c.id)}">${cpNormStatus(c)==='未使用'?'登记使用':'查看登记'}</button>`
+      : (cpNormStatus(c)==='待核销'
+          ? `<button class="btn btn-primary btn-sm" data-cp-verify="${saEsc(c.id)}">核销到款</button>`
+          : cpNormStatus(c)==='已到款'
+            ? `<button class="btn btn-primary btn-sm" data-cp-settle="${saEsc(c.id)}">结算财务</button>`
+            : `<button class="btn btn-ghost btn-sm" data-cp-edit="${saEsc(c.id)}">${cpNormStatus(c)==='已结算'?'查看':'编辑'}</button>`)}
     </td></tr>`).join('');
   return `<div class="cp-table-wrap"><table class="tbl cp-tbl"><thead><tr>
     <th>竞赛名称</th><th>优惠码</th><th>赛季</th><th>使用人</th><th>收款截图</th><th>转账时间</th><th>状态</th><th>备注</th><th>操作</th>
@@ -1750,29 +1784,40 @@ function renderCouponTable(){
 }
 function refreshCouponTable(){ const w=$('#cpTableWrap'); if(w)w.innerHTML=renderCouponTable(); }
 function renderCoupons(){
-  const all=state.coupons||[], used=all.filter(c=>c.status==='已使用').length;
-  const progs=COUPON_COMPS; /* V7：仅 NEC / BPA / SIC 三个竞赛 */
+  const all=state.coupons||[], progs=COUPON_COMPS;
   if(cpComp!=='all'&&!progs.includes(cpComp))cpComp='all';
+  const cnt=st=>all.filter(c=>cpNormStatus(c)===st).length;
+  const isAssist=cpRole==='assistant';
   return `
-  <div class="page-head"><div class="page-title">优惠码管理</div>
-    <div class="page-desc">仅面向 <b>NEC / BPA / SIC</b> 三个竞赛的优惠码：每个赛季统一采购，以表格批量导入码池；使用时登记使用人、上传收款截图并备注转账时间。</div></div>
+  <div class="page-head"><div class="page-title">优惠码管理</div></div>
+  <div class="cp-flow-card card">
+    <div class="cp-flow-head"><span class="cp-flow-title">协作流程</span>
+      <div class="seg mini" id="cpRoleSwitch"><button data-cprole="manager" class="${!isAssist?'active':''}">学管视图</button><button data-cprole="assistant" class="${isAssist?'active':''}">助理视图</button></div>
+    </div>
+    <div class="cp-flow-steps">
+      <div class="cp-step"><b>① 助理导入</b><span>表格批量导入码池</span></div><i>→</i>
+      <div class="cp-step"><b>② 学管登记</b><span>填使用人 + 转账到助理收款码 + 上传截图</span></div><i>→</i>
+      <div class="cp-step"><b>③ 助理核销</b><span>确认收款到账</span></div><i>→</i>
+      <div class="cp-step"><b>④ 助理结算</b><span>截止后转财务 + 传凭证 + 系统核销</span></div>
+    </div>
+    <div class="cp-flow-note">当前身份：<b>${isAssist?'助理':'学管'}</b> · ${isAssist?'你可导入码池、核销到款、结算财务；使用登记由学管完成。':'你只能登记使用与上传转账截图；到款确认与结算由助理完成。'}</div>
+  </div>
   <div class="grid g4 mb16 cp-kpis">
     <div class="card cp-kpi"><span>优惠码总数</span><b>${all.length}</b></div>
-    <div class="card cp-kpi"><span>已使用</span><b class="cp-green">${used}</b></div>
-    <div class="card cp-kpi"><span>未使用</span><b class="cp-amber">${all.length-used}</b></div>
-    <div class="card cp-kpi"><span>覆盖竞赛</span><b>${progs.length}</b></div>
+    <div class="card cp-kpi"><span>待核销</span><b class="cp-amber">${cnt('待核销')}</b></div>
+    <div class="card cp-kpi"><span>已到款</span><b class="cp-green">${cnt('已到款')}</b></div>
+    <div class="card cp-kpi"><span>已结算</span><b class="cp-green">${cnt('已结算')}</b></div>
   </div>
   <div class="card cp-card">
     <div class="sec-head"><div class="sec-title">码池明细 <span class="hint">按竞赛 / 状态筛选</span></div>
       <span class="cp-actions">
-        <button class="btn btn-ghost btn-sm" id="btnCpImport">表格导入</button>
-        <button class="btn btn-ghost btn-sm" id="btnCpAdd">新增优惠码</button>
+        ${isAssist?`<button class="btn btn-ghost btn-sm" id="btnCpImport">表格导入</button><button class="btn btn-ghost btn-sm" id="btnCpAdd">新增优惠码</button>`:''}
         <button class="btn btn-primary btn-sm" id="btnCpExport">导出 CSV</button>
       </span></div>
     <div class="filterbar cp-filterbar">
       <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="cpSearch" value="${cpQ.replace(/"/g,'&quot;')}" placeholder="搜索优惠码 / 竞赛 / 使用人"></div>
       <select id="cpCompFilter" class="export-task-sel" title="按竞赛筛选"><option value="all">全部竞赛</option>${progs.map(p=>`<option value="${saEsc(p)}" ${cpComp===p?'selected':''}>${saEsc(p)}</option>`).join('')}</select>
-      <div class="seg" id="cpStatusFilter"><button data-cps="all" class="${cpStatus==='all'?'active':''}">全部状态</button><button data-cps="未使用" class="${cpStatus==='未使用'?'active':''}">未使用</button><button data-cps="已使用" class="${cpStatus==='已使用'?'active':''}">已使用</button></div>
+      <div class="seg" id="cpStatusFilter"><button data-cps="all" class="${cpStatus==='all'?'active':''}">全部</button>${CP_STATUS_ORDER.map(st=>`<button data-cps="${st}" class="${cpStatus===st?'active':''}">${st}</button>`).join('')}</div>
     </div>
     <div class="cp-summary">${renderCouponSummary()}</div>
     <div id="cpTableWrap">${renderCouponTable()}</div>
@@ -1866,21 +1911,18 @@ function openCouponUse(id){
         <small id="cpShotHint">支持 JPG / PNG 拖拽、粘贴或选择上传</small>
       </div>
       <label class="sa-form-row full"><span>备注（转账说明）</span><textarea id="cpFUseNote" rows="2">${saEsc(c.note||'')}</textarea></label>
-      <div class="sa-form-row full cp-paid-row"><span>是否确认到款</span>
-        <div class="cp-paid-btns"><button type="button" class="btn btn-sm ${cpPaid?'btn-primary':''}" data-cppaid="yes">✓ 已到款</button><button type="button" class="btn btn-ghost btn-sm ${!cpPaid?'active':''}" data-cppaid="no">未到款</button></div>
-      </div>
+      <div class="cp-tip small">收款统一转入<b>助理收款码</b>。提交后状态为「待核销」，由助理确认到账；到款确认不在使用登记里操作。</div>
     </div>`,
-    [{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'保存使用登记',cls:'btn-primary',fn:()=>{
+    [{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'保存登记',cls:'btn-primary',fn:()=>{
       const usedBy=$('#cpFUsedBy').value.trim(),payTime=$('#cpFPayTime').value.replace('T',' ');
       if(!usedBy){toast('请填写使用人');return;}
       if(!payTime){toast('请填写转账时间');return;}
-      if(cpPaid&&!cpShotData&&!c.payShot){toast('已确认到款，请上传收款截图');return;}
+      if(!cpShotData&&!c.payShot){toast('请上传转账到助理收款码的截图');return;}
       c.usedBy=usedBy;c.payTime=payTime;c.note=$('#cpFUseNote').value.trim();
       if(cpShotData){c.payShot=cpShotData;c.payShotName=cpShotName;}
-      c.paid=cpPaid;
-      c.status=cpPaid?'已到款':'待到账';
+      c.status='待核销';c.paid=false;
       cpShotData='';cpShotName='';
-      save();closeModal();navigate('coupons');toast(cpPaid?'已确认到款并保存':'已保存（待到账）');
+      save();closeModal();navigate('coupons');toast('登记已提交，等待助理核销到账');
     }}],{wide:true});
   /* 拖拽 + 粘贴 */
   const dz=$('#cpDropzone');
@@ -1892,11 +1934,64 @@ function openCouponUse(id){
   const onPaste=e=>{const item=[...(e.clipboardData?.items||[])].find(x=>/^image\//.test(x.type));if(item){const f=item.getAsFile();if(f){e.preventDefault();acceptCouponShot(f);}}};
   document.addEventListener('paste',onPaste,{once:false});
   $('#modalClose').addEventListener('click',()=>document.removeEventListener('paste',onPaste),{once:true});
-  $$('[data-cppaid]').forEach(b=>b.onclick=()=>{
-    cpPaid=b.dataset.cppaid==='yes';
-    $$('[data-cppaid]').forEach(x=>x.classList.toggle('btn-primary',x.dataset.cppaid==='yes'&&cpPaid));
-    $$('[data-cppaid]').forEach(x=>x.classList.toggle('active',x.dataset.cppaid==='no'&&!cpPaid));
-  });
+}
+/* 助理：核销到款（确认收到学管转入助理收款码的款项） */
+function openCouponVerify(id){
+  const c=(state.coupons||[]).find(x=>x.id===id); if(!c)return;
+  openModal('核销到款 · '+c.code,
+    `<div class="cp-form">
+      <div class="cp-tip"><b>${saEsc(c.program)}</b> · ${saEsc(c.code)} · 使用人 ${saEsc(c.usedBy||'—')}</div>
+      <div class="cp-tip">学管转账时间：<b>${saEsc(c.payTime||'—')}</b> · 请核对助理收款码是否到账，确认后状态变为「已到款」。</div>
+      <div class="cp-shot-preview">${c.payShot?(String(c.payShot).startsWith('data:image/')?`<a class="cp-link" href="${saEsc(c.payShot)}" target="_blank" rel="noopener">查看转账截图</a>`:`<span class="cp-shot-ok">✓ ${saEsc(c.payShotName||'转账截图')}</span>`):'<span class="tag soft">未上传截图</span>'}</div>
+    </div>`,
+    [{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'确认到账',cls:'btn-primary',fn:()=>{
+      c.status='已到款';c.paid=true;c.verifyAt=today();
+      save();closeModal();navigate('coupons');toast('已核销到账');
+    }}],{wide:false});
+}
+/* 助理：结算财务（报名截止后转账给财务 + 上传凭证 + 系统核销） */
+function openCouponSettle(id){
+  const c=(state.coupons||[]).find(x=>x.id===id); if(!c)return;
+  cpShotData='';cpShotName='';
+  openModal('结算财务 · '+c.code,
+    `<div class="cp-form">
+      <div class="cp-tip"><b>${saEsc(c.program)}</b> · ${saEsc(c.code)} · 使用人 ${saEsc(c.usedBy||'—')} · 已到款</div>
+      <label class="sa-form-row"><span>转账财务日期 *</span><input type="date" id="cpSettleDate" value="${today()}"></label>
+      <div class="sa-form-row full"><span>转账凭证截图 *</span>
+        <div class="cp-dropzone" id="cpSettleDrop">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 16V4M7 9l5-5 5 5M4 20h16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <div>拖拽凭证到此处，或 <label class="cp-filelabel">点击选择<input type="file" id="cpSettleFile" accept="image/*"></label></div>
+          <small>Ctrl+V 也可粘贴；≤200KB 存本地可查看</small>
+        </div>
+        <div id="cpSettlePrev" class="cp-shot-preview">${c.settleShot?`<span class="cp-shot-ok">✓ 当前已有：${saEsc(c.settleShotName||'结算凭证')}</span>`:''}</div>
+      </div>
+      <label class="sa-form-row full"><span>备注</span><textarea id="cpSettleNote" rows="2">${saEsc(c.settleNote||'')}</textarea></label>
+    </div>`,
+    [{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'确认结算',cls:'btn-primary',fn:()=>{
+      const dt=$('#cpSettleDate').value; if(!dt){toast('请填写转账日期');return;}
+      if(!cpShotData&&!c.settleShot){toast('请上传转账财务的凭证截图');return;}
+      c.settleDate=dt;c.settleNote=$('#cpSettleNote').value.trim();
+      if(cpShotData){c.settleShot=cpShotData;c.settleShotName=cpShotName;}
+      c.status='已结算';
+      cpShotData='';cpShotName='';
+      save();closeModal();navigate('coupons');toast('已结算并系统核销');
+    }}],{wide:true});
+  const dz=$('#cpSettleDrop');
+  if(dz){
+    ['dragenter','dragover'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('drag');}));
+    ['dragleave','drop'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove('drag');}));
+    dz.addEventListener('drop',e=>{const f=e.dataTransfer?.files?.[0];if(f)settleShot(f);});
+  }
+  const onPaste=e=>{const it=[...(e.clipboardData?.items||[])].find(x=>/^image\//.test(x.type));if(it){const f=it.getAsFile();if(f){e.preventDefault();settleShot(f);}}};
+  document.addEventListener('paste',onPaste);
+  $('#modalClose').addEventListener('click',()=>document.removeEventListener('paste',onPaste),{once:true});
+}
+function settleShot(f){
+  if(!f||!/^image\//.test(f.type||'')){toast('请上传图片凭证');return;}
+  cpShotName=f.name||('结算凭证_'+Date.now()+'.png');
+  cpShotData='local://'+cpShotName;
+  const prev=$('#cpSettlePrev'); if(prev)prev.innerHTML=`<span class="cp-shot-ok">✓ 凭证已就绪：${saEsc(cpShotName)}</span>`;
+  if(f.size<=200*1024&&window.FileReader){const rd=new FileReader();rd.onload=()=>{cpShotData=String(rd.result||'');};rd.readAsDataURL(f);}
 }
 function delCoupon(id){
   const c=(state.coupons||[]).find(x=>x.id===id); if(!c)return;
@@ -1907,8 +2002,8 @@ function delCoupon(id){
 }
 function exportCoupons(){
   const list=couponList(),esc=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
-  const head=['竞赛名称','优惠码','赛季','使用人','转账时间','收款截图','状态','备注'];
-  const csv='\uFEFF'+[head,...list.map(c=>[c.program,c.code,c.season,c.usedBy,c.payTime,c.payShotName||(c.payShot?'已上传':''),c.status,c.note].map(esc))].map(r=>r.join(',')).join('\r\n');
+  const head=['竞赛名称','优惠码','赛季','使用人','转账时间','收款截图','状态','核销日期','结算日期','结算凭证','备注'];
+  const csv='\uFEFF'+[head,...list.map(c=>[c.program,c.code,c.season,c.usedBy,c.payTime,c.payShotName||(c.payShot?'已上传':''),cpNormStatus(c),c.verifyAt||'',c.settleDate||'',c.settleShotName||'',c.note].map(esc))].map(r=>r.join(',')).join('\r\n');
   downloadBlob(csv,`优惠码使用明细_${today()}.csv`,'text/csv;charset=utf-8');
   toast(`已导出 ${list.length} 条优惠码记录`);
 }
@@ -1966,7 +2061,8 @@ function calLessons(){
       if(calOnlyPending&&c.status==='已完成')return;
       out.push({sid:s.id,sname:s.name,program:s.program||'',className:s.className||'',
         id:c.id,date:c.date,time:c.time||'',week:c.week||'',name:c.name||'课程',
-        teacher:c.teacher||s.mentor||s.manager||'',status:c.status||'待上课'});
+        teacher:c.teacher||s.mentor||s.manager||'',status:c.status||'待上课',
+        fbDone:!!(state.followUps||[]).some(f=>f.id==='SCF-'+s.id+'-'+c.id+'-post'&&f.done)});
     });
   });
   return out.sort((a,b)=>a.date.localeCompare(b.date)||String(a.time).localeCompare(String(b.time)));
@@ -2004,7 +2100,14 @@ function calDisplayLessons(){
     }
   });
   return [...map.values()].map(g=>{
-    if(g.isGroup)g.status=g.allDone?'已完成':'待上课';
+    if(g.isGroup){
+      g.status=g.allDone?'已完成':'待上课';
+      g.fbDone=g.allDone&&g.sids.every(sid=>{
+        const c=(state.students.find(x=>x.id===sid)?.schedule||[]).find(x=>x.name===g.name&&x.date===g.date&&x.time===g.time);
+        return c?!!(state.followUps||[]).some(f=>f.id==='SCF-'+sid+'-'+c.id+'-post'&&f.done):false;
+      });
+    }
+    g.viewStatus=g.fbDone?'已反馈':(g.status==='已完成'?'已上课':'待上课');
     return g;
   }).sort((a,b)=>a.date.localeCompare(b.date)||String(a.time).localeCompare(String(b.time)));
 }
@@ -2031,7 +2134,7 @@ function calGridHTML(lessons){
       const lessonNo=/第\s*\d+\s*次课/.exec(l.name||'')?.[0]||'';
       const sub=l.isGroup?lessonNo:trim2((l.program||''),7);
       const tip=[l.label, lessonNo||trim2(l.program||'',10), l.time].filter(Boolean).join(' · ');
-      return `<span class="cal-chip ${l.status==='已完成'?'done':'todo'}${l.isGroup?' grp':''}" title="${saEsc(tip)}"><i>${saEsc(String(l.time).split('-')[0]||'')}</i>${saEsc(trim2(l.label,12))}${sub?`<em>${saEsc(sub)}</em>`:''}</span>`;
+      return `<span class="cal-chip ${l.viewStatus==='已反馈'?'fed':l.viewStatus==='已上课'?'done':'todo'}${l.isGroup?' grp':''}" title="${saEsc(tip)}"><i>${saEsc(String(l.time).split('-')[0]||'')}</i>${saEsc(trim2(l.label,12))}${sub?`<em>${saEsc(sub)}</em>`:''}</span>`;
     }).join('');
     cells.push(`<div class="cal-cell ${ds===today()?'today':''} ${calDay===ds?'sel':''} ${ls.length?'has':''}" data-calday="${ds}">
       <span class="cal-num">${day}${ds===today()?'<i>今</i>':''}</span>
@@ -2051,12 +2154,38 @@ function calSideHTML(lessons){
       <span class="cal-l-time">${saEsc(l.time||'—')}</span>
       <div class="cal-l-main"><div class="cal-l-t">${l.isGroup
         ?`<button class="cal-l-cls" data-calclass="${saEsc(l.label)}" title="筛选该班课程">${saEsc(l.label)}</button><span class="cal-l-mems">${l.memberCount} 人班课</span>`
-        :`<button class="cal-l-stu" data-calstu="${saEsc(l.sid)}" title="打开该生课表">${saEsc(l.sname)}</button>`}<span class="cal-l-status ${l.status==='已完成'?'done':'todo'}">${saEsc(l.status)}</span></div>
+        :`<button class="cal-l-stu" data-calstu="${saEsc(l.sid)}" title="打开该生课表">${saEsc(l.sname)}</button>`}${(l.viewStatus==='已上课'||l.viewStatus==='已反馈')?`<button class="cal-l-status ${l.viewStatus==='已反馈'?'fed':'done'} cal-fb-btn" data-calfb="${saEsc((l.sids||[l.sid]).join(','))}|${saEsc(l.date)}|${saEsc(l.time)}|${saEsc(l.name)}" title="${l.viewStatus==='已反馈'?'点击撤销反馈':'点击标记已反馈'}">${saEsc(l.viewStatus)}${l.viewStatus==='已反馈'?' ↩':''}</button>`:`<span class="cal-l-status todo">${saEsc(l.viewStatus||l.status)}</span>`}</div>
         <div class="cal-l-m">${saEsc(l.isGroup?trim2(l.members.join('、'),30):l.name)} · ${saEsc(l.teacher||'—')}</div></div>
     </div>`).join('')}</div>`).join('');
   const head=calDay?`<div class="cal-side-head"><b>${fmtDate(calDay)} 的课程</b><button class="btn btn-ghost btn-sm" data-calclear>看本月全部</button></div>`
     :`<div class="cal-side-head"><b>本月课程明细</b><span class="cal-side-hint">点日历某天可只看当天</span></div>`;
   return head+(rows||'<div class="cal-empty">当前筛选下暂无课程</div>');
+}
+/* V26：课表「已上课」点击标记已反馈 —— 完成对应课后反馈待办，自动写沟通记录 */
+function markLessonFeedback(raw){
+  const [sidStr,date,time,name]=String(raw||'').split('|');
+  const sids=sidStr.split(',').filter(Boolean);
+  const refs=sids.map(sid=>{
+    const s=(state.students||[]).find(x=>x.id===sid);
+    const c=s?(s.schedule||[]).find(x=>x.name===name&&x.date===date&&x.time===time):null;
+    return s&&c?{s,c,id:'SCF-'+sid+'-'+c.id+'-post'}:null;
+  }).filter(Boolean);
+  if(!refs.length){toast('未找到对应课次');return;}
+  const undo=refs.every(r=>{const f=(state.followUps||[]).find(x=>x.id===r.id);return f&&f.done;});
+  let n=0;
+  refs.forEach(({s,c,id})=>{
+    let f=(state.followUps||[]).find(x=>x.id===id);
+    if(undo){
+      if(f&&f.done){f.done=false;n++;}
+      s.logs=(s.logs||[]).filter(l=>l.sourceId!=='SCF:'+id);  /* 撤销时同步删除自动沟通记录 */
+    }else{
+      if(!f){f={id,sid:s.id,type:'课后反馈',program:s.program,compId:null,date:shiftDateStr(c.date,2),
+        note:'课后2天内完成反馈并回写学情 · '+String(c.name||'').slice(0,20),done:false};state.followUps.push(f);}
+      if(!f.done){f.done=true;logFollowToComm(f);n++;}
+    }
+  });
+  if(n){save();$('#content').innerHTML=renderCalendar();bindPage();toast(undo?'已撤销反馈':'已标记反馈，沟通记录已更新');}
+  else toast(undo?'该课次尚未反馈':'该课次已反馈');
 }
 function renderCalendar(){
   const lessons=calDisplayLessons(), inMonth=calInMonth(lessons);
@@ -2065,8 +2194,7 @@ function renderCalendar(){
   const doneCount=inMonth.filter(l=>l.status==='已完成').length;
   const stus=state.students||[];
   return `
-  <div class="page-head"><div class="page-title">课表月历</div>
-    <div class="page-desc"><span class="cal-head-hint">班课按班级合并显示一次 · 1V1 显示学生姓名 · 点击名称可筛选班级或直达档案课表</span></div></div>
+  <div class="page-head"><div class="page-title">课表月历</div></div>
   <div class="card cal-card">
     <div class="cal-toolbar">
       <div class="cal-month-nav"><button class="cal-navbtn" data-calmonth="-1" title="上个月">‹</button><b>${y} 年 ${m+1} 月</b><button class="cal-navbtn" data-calmonth="1" title="下个月">›</button><button class="btn btn-ghost btn-sm" data-calmonth="0">回到本月</button></div>
@@ -2078,7 +2206,7 @@ function renderCalendar(){
       </div>
     </div>
     <div class="cal-stats"><span>本月 <b>${inMonth.length}</b> 节课</span><span>涉及 <b>${stuCount}</b> 名学生</span><span class="ok">已完成 <b>${doneCount}</b> 节</span><span class="todo">待上课 <b>${inMonth.length-doneCount}</b> 节</span>
-      <div class="cal-legend"><span><i class="lg todo"></i>待上课</span><span><i class="lg done"></i>已完成</span></div></div>
+      </div>
     <div class="cal-layout">
       <div class="cal-wrap"><div class="cal-week">${['日','一','二','三','四','五','六'].map(x=>`<span>${x}</span>`).join('')}</div><div class="cal-grid" id="calGrid">${calGridHTML(lessons)}</div></div>
       <div class="cal-side" id="calSide">${calSideHTML(lessons)}</div>
@@ -2114,6 +2242,7 @@ function renderDashboard(){
   <div class="dash-toolbar">
     <div class="seg cat-tabs" id="dashCats">${tabs.map(([k,lb,n])=>`<button data-cat="${k}" class="${dashCat===k?'active':''}">${lb} <em>${n}</em></button>`).join('')}</div>
     <div class="search dash-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="dashSearch" value="${dashQ.replace(/"/g,'&quot;')}" placeholder="搜索赛事 / 节点 / 项目"></div>
+    <button class="gqa-btn" id="btnGlobalQA" title="问一问系统功能"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8L12 2z"/></svg> <span>问一问</span></button>
   </div>
   <div class="grid g4 mb16">
     ${cards.map(c=>`<div class="card kpi kpi-click" data-openstar="${c.k}">
@@ -2123,7 +2252,7 @@ function renderDashboard(){
   </div>
   <div class="grid g21 mb16">
     <div class="card" style="padding:20px 22px">
-      <div class="sec-head"><div class="sec-title">近期赛事节点 <span class="hint">按紧迫度查看 · 点击前往赛事与任务</span></div><div class="dn-head-ops"><button class="btn btn-ghost btn-sm" data-goto="students">学生档案 →</button><button class="btn btn-ghost btn-sm" data-goto="calendar">课表月历 →</button></div></div>
+      <div class="sec-head"><div class="sec-title">近期赛事节点</div><div class="dn-head-ops"><button class="btn btn-ghost btn-sm" data-goto="students">学生档案 →</button><button class="btn btn-ghost btn-sm" data-goto="calendar">课表月历 →</button></div></div>
       <div class="rem-toolbar">
         <div class="seg mini" id="dashNodeRanges">${[[1,'1天'],[7,'7天'],[30,'30天'],[9999,'全部']].map(([n,lb])=>`<button data-noderange="${n}" class="${dashNodeRange===n?'active':''}">${lb}</button>`).join('')}</div>
         <span class="dn-range-hint">仅未完成节点 · 与赛事与任务同步</span>
@@ -2132,7 +2261,7 @@ function renderDashboard(){
     </div>
     <div>
       <div class="card" style="padding:20px 22px;margin-bottom:16px">
-        <div class="sec-head"><div class="sec-title">学管跟进任务</div><span class="tag amber">报名 · 课前 · 课后</span></div>
+        <div class="sec-head"><div class="sec-title">待办</div></div>
         <div class="rem-toolbar">
           <div class="seg mini" id="remRanges">${[[1,'1天'],[7,'7天'],[30,'30天'],[9999,'全部']].map(([n,lb])=>`<button data-range="${n}" class="${remRange===n?'active':''}">${lb}</button>`).join('')}</div>
           <input id="remSearch" class="mini-input" value="${remQ.replace(/"/g,'&quot;')}" placeholder="搜学生 / 任务类型">
@@ -2145,11 +2274,7 @@ function renderDashboard(){
       </div>
     </div>
   </div>
-  <div class="grid g3">
-    <div class="card tip-card"><div class="tip-ico">${ICON.book(22)}</div><div><div class="sec-title mb16">课程进度</div><div style="font-size:12.5px;color:var(--ink2)">来自教务课表：已上课时 / 总课时，星级的出勤与作业维度同步取自教务明细。</div></div></div>
-    <div class="card tip-card"><div class="tip-ico">${ICON.chart(22)}</div><div><div class="sec-title mb16">转化窗口</div><div style="font-size:12.5px;color:var(--ink2)">模考后、出分后 48h 内为规划型沟通窗口；项目类以节点交付后的复盘为窗口。</div></div></div>
-    <div class="card tip-card"><div class="tip-ico">${ICON.file(22)}</div><div><div class="sec-title mb16">数据口径</div><div style="font-size:12.5px;color:var(--ink2)">星级由系统按客观教务数据自动判定；判定条件在「星级规则配置」统一维护。</div></div></div>
-  </div>`;
+`;
 }
 function dashTableHTML(ss){
   const q=dashQ.trim().toLowerCase();
@@ -2173,7 +2298,8 @@ function buildDashboardReminders(ss){
   const q=remQ.trim().toLowerCase(), ids=new Set(ss.map(s=>s.id));
   return followUpItems().filter(x=>ids.has(x.s.id)).filter(x=>{
     const du=daysUntil(x.date);
-    const inRange = remRange>=9999 ? true : du<=remRange;   // 含今天与逾期
+    /* 近 N 天维度：截止日落在 [-N, +N] 天内（逾期 N 天内也算进来）；「全部」不限 */
+    const inRange = remRange>=9999 ? true : Math.abs(du)<=remRange;
     return inRange && (!q||(x.s.name+x.s.program+x.title+x.note).toLowerCase().includes(q));
   }).sort((a,b)=>daysUntil(a.date)-daysUntil(b.date));
 }
@@ -2184,19 +2310,22 @@ function followUpRow(x,showComp){
   const doneBtn=x.published
     ?`<button class="fu-done" data-pubdone="${saEsc(x.pubId)}|${x.s.id}" title="标记完成">✓</button>`
     :`<button class="fu-done" data-fudone="${x.id}" title="标记完成">✓</button>`;
-  const editBtn=x.published?'':`<button class="ev2-ico fu-edit" data-editfollow="${x.id}" title="编辑待办">${ICON.edit(13)}</button>`;
+  const who=x.isClass?x.className:x.s.name;
+  const sub=x.isClass?`${x.s.program} · ${x.memberCount} 人班课群发`:x.s.program;
   return `<div class="node-row fu-row" data-stu="${x.s.id}">
     <div class="node-ic ${od?'ic-red':'ic-brand'}"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
-    <div class="fu-main"><div class="node-t"><span class="fu-name">${x.s.name}</span> ${tag}${customTitle}</div>
-      <div class="node-m">${showComp&&x.c?x.c.name+' · ':''}${x.s.program} · ${fmtDate(x.date)}</div></div>
+    <div class="fu-main"><div class="node-t"><span class="fu-name">${saEsc(who)}</span> ${tag}${customTitle}</div>
+      <div class="node-m">${showComp&&x.c?x.c.name+' · ':''}${saEsc(sub)} · ${fmtDate(x.date)}</div></div>
     <div class="node-time ${od?'od':''}">${od?'逾期 '+Math.abs(du)+' 天':du===0?'今天':'剩 '+du+' 天'}</div>
-    ${editBtn}${doneBtn}
+    ${doneBtn}
   </div>`;
 }
 function dashRemindHTML(ss){
-  const list=buildDashboardReminders(ss), top=pickMixed(list,2,5);
+  const list=buildDashboardReminders(ss), top=list.slice(0,10);
   const rows=top.map(x=>followUpRow(x,false)).join('')||'<div style="color:var(--ink3);font-size:12.5px;padding:8px 0">当前范围内暂无跟进任务</div>';
-  return rows+`<div class="list-foot"><span>共 ${list.length} 条待办</span>${list.length>5?`<button class="btn btn-ghost btn-sm" data-showall="reminders">查看全部 →</button>`:''}</div>`;
+  const overdueAll=followUpItems().filter(x=>daysUntil(x.date)<0).length;
+  const overdueHidden=remRange>=9999?0:Math.max(0,overdueAll-list.filter(x=>daysUntil(x.date)<0).length);
+  return rows+`<div class="list-foot"><span>共 ${list.length} 条待办${overdueHidden?` · 另有 ${overdueHidden} 条更早逾期（切「全部」查看）`:''}</span>${list.length>5?`<button class="btn btn-ghost btn-sm" data-showall="reminders">查看全部 →</button>`:''}</div>`;
 }
 function dashHistoryHTML(all){
   const hist=all.flatMap(s=>s.history.map(h=>({...h,name:s.name,program:s.program}))).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,4);
@@ -2216,7 +2345,7 @@ function renderStudents(){
   <div class="page-head"><div class="page-title">学生档案</div></div>
   <div class="card" style="padding:18px 20px">
     <div class="stu-click-tip"><span class="stu-tip-ico"><svg viewBox="0 0 24 24"><path d="M9 11V5a2 2 0 014 0v5M13 10V8a2 2 0 014 0v3M17 11a2 2 0 014 0v4c0 4-2.5 6-6 6h-2c-2.2 0-3.5-.8-4.6-2.3L5 14.5a2 2 0 013-2.6L9 13"/></svg></span>
-      <div><b>点击姓名查看档案</b><span>点列表中任一学生的姓名，即可打开完整学生档案（班级 / 课表 / 作业 / 课消 / 成绩等 12 个面板），并在对应面板录入数据。</span></div></div>
+      <div><b>点击姓名查看档案</b><span>点击学生姓名打开完整学生档案（班级 / 课表 / 作业 / 课消 / 成绩等 12 个面板）</span></div></div>
     <div class="filterbar">
       <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="stuSearch" placeholder="搜索姓名 / 竞赛线 / 学管"></div>
       <div class="seg" id="starFilter"><button class="active" data-f="all">全部</button><button data-f="3">★★★</button><button data-f="2">★★</button><button data-f="1">★</button><button data-f="0">待定</button></div>
@@ -2326,8 +2455,7 @@ function renderStarRules(){
   const bandRows=(key)=>rc.bands[key].map((b,i)=>`<span class="band-chip">≥ ${b[0]} 分 <b>${b[1]}</b><button data-delband="${key}" data-i="${i}" title="删除">×</button></span>`).join('');
   const optRows=(key)=>Object.entries(rc.optionScores[key]).map(([k,v])=>`<div class="opt-row"><span>${k}</span><input type="number" min="0" max="100" value="${v}" data-opt="${key}" data-k="${k}"><button class="btn btn-ghost btn-sm" data-delopt="${key}" data-k="${k}">删除</button></div>`).join('');
   return `
-  <div class="page-head"><div class="page-title">星级规则配置</div>
-    <div class="page-desc">集中定义"什么条件算几星"。系统依据这些规则 + 教务客观数据自动判定全部学生星级，改动后即时重算。</div></div>
+  <div class="page-head"><div class="page-title">星级规则配置</div></div>
   <div class="card rule-block">
     <div class="sec-head"><div class="sec-title">1 · 维度权重 <span class="hint">四项之和需为 100%</span></div><button class="btn btn-primary btn-sm" id="btnSaveRules">保存全部规则</button></div>
     <div class="grid g4">
@@ -2374,7 +2502,6 @@ function renderStarRules(){
         <td><button class="btn btn-ghost btn-sm" data-editrule="${r.id}">编辑</button> <button class="btn btn-ghost btn-sm" data-delrule="${r.id}">删除</button></td>
       </tr>`).join('')}
     </tbody></table></div>
-    <div class="note-box" style="margin-top:14px"><b>执行顺序：</b>先按总分定档 → 依次应用否决/封顶条件 → 若无否决命中，再应用保底条件。禁用某条条件即刻生效，无需改代码。</div>
   </div>`;
 }
 function fieldLabel(f){ return {attendance:'出勤率',homework:'作业率',consecAbsent:'连续缺课',tag:'学生标签',channel:'渠道'}[f]||f; }
@@ -2387,8 +2514,7 @@ function renderReports(){
   const q=reportQ.trim().toLowerCase();
   const list=ss.filter(s=>!q||(s.name+s.program+s.manager).toLowerCase().includes(q));
   return `
-  <div class="page-head"><div class="page-title">报告中心</div>
-    <div class="page-desc">生成给家长看的学习报告。考培/学科类展示出勤、作业、正确率与往年分数线参考；项目类展示出勤、作业、作业文档与下次课任务。</div></div>
+  <div class="page-head"><div class="page-title">报告中心</div></div>
   <div class="report-layout">
     <div class="card cfg-card">
       <div class="sec-title mb16">报告配置</div>
@@ -2413,9 +2539,9 @@ function renderReports(){
     <div class="paper-wrap" id="paperWrap"><div class="empty-paper"><p>选择学生并点击「生成报告」<br>这里会实时预览学习报告</p></div></div>
   </div>`;
 }
-function periodLabel(){
+function periodLabel(reportType){
   const d=new Date();
-  if(period==='month') return `${d.getFullYear()}年${d.getMonth()+1}月`;
+  if(reportType==='month'||(!reportType&&period==='month')) return `${d.getFullYear()}年${d.getMonth()+1}月`;
   const Mon=new Date(d); Mon.setDate(d.getDate()-(d.getDay()+6)%7);
   const Sun=new Date(Mon); Sun.setDate(Mon.getDate()+6);
   const f=x=>`${x.getMonth()+1}/${x.getDate()}`;
@@ -2544,16 +2670,11 @@ function compStats(c){
   });
   return {n:stus.length,tasks:c.tasks.length,done,undone,doing,overdue,rate:stus.length?Math.round(done/stus.length*100):0};
 }
-/* 三模块统一任务实例：赛事任务 / 学习动态管理任务 / 促签任务 */
-function starNum(star){ return star==='three'?3:star==='two'?2:star==='one'?1:0; }
-function dynamicAssign(star){ const n=starNum(star); return state.students.filter(s=>String(s.star)===String(n)); }
+/* V26：统一任务实例 = 发布任务 + 促签任务 + 按课表基础服务（课前提醒/课后反馈）；
+   赛事节点任务仍由 raceFocusTasks 单独提供，不再走这里。 */
 function allModuleTasks(){
   const out=[];
-  (state.competitions||[]).filter(c=>c.status==='on').forEach(c=>c.tasks.forEach(t=>{
-    const assign=studentsOfProgram(c.program);
-    out.push(mkTask(t.id,'race',t.title,t.desc||t.node,t.due,assign,null,c));
-  }));
-/* V9：9 类标准任务按 FOLLOW_MODULE 分派到赛事 / 动态管理 / 基础服务 */
+/* 标准任务按 FOLLOW_MODULE 分派（现仅课前提醒/课后反馈两类） */
   const pubSeen=new Set();
   followUpItems().forEach(f=>{
     if(f.published){
@@ -2566,12 +2687,6 @@ function allModuleTasks(){
     }
     /* 标题保持「标准类型 · 学生」前缀，确保 followKindOf / 聚合统计口径不被自定义标题破坏 */
     out.push(mkTask(f.id,FOLLOW_MODULE[f.type]||'basic',f.type+' · '+f.s.name,f.note,f.date,[f.s],null,f.c));
-  });
-  ['three','two','one'].forEach(star=>{
-    (state.taskModules?.dynamic?.[star]||[]).forEach(r=>{
-      const assign=dynamicAssign(star);
-      out.push(mkTask(r.id,'dynamic',r.title,r.note,shiftDateStr(today(),r.dueDays??3),assign,star,null,r.freq));
-    });
   });
   (state.taskModules?.promo||[]).forEach(p=>{
     const c=p.compId?compById(p.compId):null;
@@ -2732,7 +2847,7 @@ function renderDecodeModule(){
     </div>
   </div>
   <div class="card ev2-card" style="margin-top:14px">
-    <div class="sec-head"><div class="sec-title">沟通话术 <span class="hint">按类型管理，可持续新增</span></div>
+    <div class="sec-head"><div class="sec-title">沟通话术</div>
       <span class="ev2-panel-actions"><span class="tag amber">${scripts.length} 条</span><button class="btn btn-ghost btn-sm" id="btnAddScriptType">+ 新增类型</button><button class="btn btn-primary btn-sm" id="btnAddScript">+ 新增话术</button></span></div>
     <div class="scr-types" id="scriptTypes">${typeChips||'<span class="muted" style="font-size:12px">暂无话术类型，点「+ 新增话术」创建</span>'}</div>
     <input id="scriptSearch" class="mini-input" value="${scriptQ.replace(/"/g,'&quot;')}" placeholder="搜话术标题 / 内容" style="margin:10px 0">
@@ -2753,7 +2868,7 @@ function renderPublishModule(ranges,tasks){
       <td><b>${saEsc(p.title)}</b><div class="ev2-sub">${saEsc(p.note||'—')}</div></td>
       <td><span class="tag sm ${pubTypeTone(p.type)}">${pubTypeLabel(p.type)}</span></td>
       <td class="${over?'due-soon':''}">${fmtDate(p.due)}${over?' · 逾期':''}</td>
-      <td>${PUB_SCOPE_LABEL[p.scope]||p.scope}${p.scopeValue?' · '+saEsc(p.scopeValue):''}</td>
+      <td>${PUB_SCOPE_LABEL[p.scope]||p.scope}${p.scopeValue?' · '+saEsc(Array.isArray(p.scopeValue)?p.scopeValue.join('、'):p.scopeValue):''}${Array.isArray(p.starFilter)&&p.starFilter.length?`<div class="pub-star-tag">${p.starFilter.map(v=>PUB_STAR_LABEL[+v]||v).join(' + ')}</div>`:''}</td>
       <td>${rateBar(cnt?Math.round(done/cnt*100):0)} <span style="font-size:11px;color:var(--ink3)">${done}/${cnt}</span></td>
       <td class="im-ops"><button class="btn btn-ghost btn-sm" data-viewtaskstu="${saEsc(p.id)}" data-viewtitle="${saEsc(p.title)}">名单</button>
         <button class="ev2-ico" data-editpub="${saEsc(p.id)}" title="编辑">${ICON.edit(13)}</button><button class="ev2-ico danger" data-delpub="${saEsc(p.id)}" title="删除">✕</button></td></tr>`;
@@ -2775,6 +2890,8 @@ function renderPublishModule(ranges,tasks){
           <select id="pubClass" class="pub-val" style="display:none"><option value="">选择班级</option>${classes.map(c=>`<option>${saEsc(c)}</option>`).join('')}</select>
           <div id="pubStudents" class="pub-val pub-stu-list" style="display:none">${(state.students||[]).map(s=>`<label><input type="checkbox" value="${s.id}"> ${saEsc(s.name)} · ${saEsc(s.program)}</label>`).join('')}</div>
         </div>
+        <div class="pub-star-filter"><label class="field-label">星级筛选 <span class="hint">可多选，与上方范围取交集；不勾选=不限星级</span></label>
+          <div class="pub-star-opts">${PUB_STARS.map(([v,lb])=>`<label class="pub-star-opt"><input type="checkbox" name="pubStar" value="${v}"><span>${lb}</span></label>`).join('')}</div></div>
       </div>
       <div class="pub-actions"><button class="btn btn-primary" id="btnPublish">发布任务</button><span class="pub-hint" id="pubScopeHint">将同步给全部学生</span></div>
     </div>
@@ -2786,10 +2903,10 @@ function renderPublishModule(ranges,tasks){
 }
 /* V15：原任务发布页的四类配置区统一收纳到备忘录底部，随开随用但不再干扰发布动作 */
 function renderTaskConfig(ranges,tasks){
-  const tabs=[['race','赛事任务'],['basic','基础服务'],['dynamic','动态管理任务'],['renew','续费跟进']];
+  const tabs=[['race','赛事任务'],['basic','基础服务'],['renew','续费跟进']];
   const subTabs=`<div class="mod-tabs sub-mod-tabs" id="moduleTabs">${tabs.map(([k,lb])=>`<button class="${eventModule===k?'active':''}" data-module="${k}">${lb}${k==='renew'?'':`<span>${tasks.filter(t=>t.module===k).length}</span>`}</button>`).join('')}</div>`;
-  const subContent=eventModule==='race'?renderRaceModule(ranges):eventModule==='dynamic'?renderDynamicModule(tasks,ranges):eventModule==='basic'?renderBasicModule(tasks,ranges):renderPromoModule(tasks);
-  return `<details class="memo-config"><summary>任务配置 · 赛事节点 / 动态规则 / 续费跟进 / 基础服务 <span>展开后可增减节点、规则与标准任务</span></summary>${subTabs}${subContent}</details>`;
+  const subContent=eventModule==='race'?renderRaceModule(ranges):eventModule==='basic'?renderBasicModule(tasks,ranges):renderPromoModule(tasks);
+  return `<details class="memo-config"><summary>任务配置 · 赛事节点 / 续费跟进 / 基础服务 <span>展开后可管理赛事节点与标准服务任务</span></summary>${subTabs}${subContent}</details>`;
 }
 /* ============ V15 顶层视图三：备忘录 —— 课程 + 任务，清单 + 日历 ============ */
 function memoItems(){
@@ -2969,43 +3086,24 @@ function renderRaceModule(ranges){
   <div class="grid ev2-lower">
     <div class="card ev2-card"><div class="sec-head"><div class="sec-title">各赛事任务完成统计</div><span class="tag green">管理层</span></div>
       <div style="overflow-x:auto"><table class="tbl"><thead><tr><th>赛事</th><th>分类</th><th>参与人数</th><th>任务数</th><th>完成</th><th>未完成</th><th>完成率</th></tr></thead><tbody>${mgmtRows}</tbody></table></div></div>
-    <div class="card ev2-card"><div class="sec-head"><div class="sec-title">任务归类口径 <span class="hint">待办按业务归属自动归类</span></div>
-      <span class="tag amber">V9</span></div>
+    <div class="card ev2-card"><div class="sec-head"><div class="sec-title">任务归类口径 <span class="hint">仅课前提醒 / 课后反馈按课表自动生成</span></div>
+      <span class="tag amber">V26</span></div>
       <div class="bs-entry"><div class="bs-entry-types">${FOLLOW_TYPES.map(k=>`<span>${followTypeTag(k)}</span>`).join('')}</div>
         <button class="btn btn-primary btn-sm" id="btnCreateTodo2">+ 创建待办</button></div>
     </div>
   </div>
-  ${renderFollowPanel('race',ranges,allModuleTasks())}`;
+  <div class="card ev2-card" style="margin-top:14px;padding:20px 22px">
+    <div class="sec-title mb16">赛事服务任务</div>
+    <div class="muted" style="font-size:12.5px;line-height:1.7">赛事报名、准考证、考前提醒、作品提交等跟进任务，请到「任务发布」按范围发布后跟踪。</div>
+  </div>`;
 }
 
-/* 模块二：学习动态管理任务（三星/二星/一星规则实时配置） */
-const STAR_CARDS=[['three','★★★ 三星','金'],['two','★★ 二星','银'],['one','★ 一星','铜']];
+/* 模块二：星级动态任务已移除，任务统一由「任务发布」手动发布 */
 function renderDynamicModule(tasks,ranges){
-  const cards=STAR_CARDS.map(([k,lb,tone])=>{
-    const list=state.taskModules.dynamic[k]||[], tm=tasks.filter(t=>t.module==='dynamic'&&t.star===k);
-    const total=tm.reduce((a,t)=>a+t.total,0), done=tm.reduce((a,t)=>a+t.done,0);
-    const pct=total?Math.round(done/total*100):0;
-    const rules=list.map(r=>{
-      const t=tm.find(x=>x.id===r.id), du=r.dueDays??3;
-      return `<div class="dyn-rule">
-        <div class="dyn-rule-top"><span class="dyn-rule-title">${r.title}</span>
-          <span class="dyn-tools"><button class="ev2-ico" data-editdyn="${k}|${r.id}" title="编辑">${ICON.edit(13)}</button><button class="ev2-ico danger" data-deldyn="${k}|${r.id}" title="删除">✕</button></span></div>
-        <div class="dyn-desc">${r.note||'—'}</div>
-        <div class="dyn-meta"><span class="tag sm">${r.freq||'常规'}</span><span>距今天 ${du} 天</span><span class="${pct===100?'ok':''}">${t?.done||0}/${t?.total||0}</span>
-          <button class="ev2-roster" data-viewtaskstu="${r.id}" data-viewtitle="${r.title}">名单 →</button></div>
-      </div>`;
-    }).join('')||'<div class="ev2-empty">暂无规则，点右上「+ 新增」添加</div>';
-    return `<div class="dyn-card tone-${k}">
-      <div class="dyn-head"><div><b>${lb}</b><span>${list.length} 条规则 · ${dynamicAssign(k).length} 人</span></div>
-        <button class="btn btn-ghost btn-sm" data-adddyn="${k}">+ 新增</button></div>
-      <div class="dyn-prog"><span>完成进度</span>${rateBar(pct)}<em>${done}/${total}</em></div>
-      ${rules}</div>`;
-  }).join('');
-  return `<div class="card ev2-card" style="margin-top:14px">
-    <div class="sec-head"><div class="sec-title">学习动态管理任务</div><span class="tag green">按星级自动匹配 · 实时生效</span></div>
-    <div class="note-box" style="margin-bottom:14px">规则按学生当前星级自动生成任务实例；修改规则后完成口径立即重算，无需重新导入数据。</div>
-    <div class="dyn-grid">${cards}</div></div>
-  ${renderFollowPanel('dynamic',ranges,tasks)}`;
+  return `<div class="card ev2-card" style="margin-top:14px;padding:24px;text-align:center">
+    <div style="font-size:13px;color:var(--ink2);margin-bottom:8px">星级动态任务已停用</div>
+    <div style="font-size:12px;color:var(--ink3)">请到「任务发布」按星级范围发布任务，发布后即可在此跟踪。</div>
+  </div>`;
 }
 
 /* 模块三：促签任务 */
@@ -3075,10 +3173,12 @@ function pendingNames(t){ return (t.assign||[]).filter(s=>taskStatus(t.id,s.id)!
 /* V9：9 类标准任务分布在三个模块，按「类型前缀 + 模块归属」双条件判定 */
 function isFollowTask(t){ const k=followKindOf(t); return !!k && t.module===FOLLOW_MODULE[k]; }
 function followKindOf(t){ return FOLLOW_TYPES.find(k=>String(t.title).startsWith(k+' · '))||''; }
-/* 标准任务按学生去重：全部完成才算已完成，其余计入待办 */
-function followAggregates(tasks){
+/* 标准任务按学生去重：全部完成才算已完成，其余计入待办。
+   range：时间筛选窗口（天），默认近30天；9999=全部。 */
+function followAggregates(tasks,range){
+  const win=Number(range)||30;
   return FOLLOW_TYPES.map(k=>{
-    const list=tasks.filter(t=>isFollowTask(t)&&followKindOf(t)===k&&daysUntil(t.due)<=30);
+    const list=tasks.filter(t=>isFollowTask(t)&&followKindOf(t)===k&&(win>=9999||daysUntil(t.due)<=win));
     const byStu=new Map();
     list.forEach(t=>t.assign.forEach(s=>{
       if(!byStu.has(s.id))byStu.set(s.id,{s,sts:[],ids:[],due:t.due});
@@ -3142,7 +3242,8 @@ function openTaskStatusEditor(taskId,sid,kind,back,compId){
   ]);
 }
 function openAggregateNames(kind){
-  const tasks=allModuleTasks().filter(t=>isFollowTask(t)&&followKindOf(t)===kind&&daysUntil(t.due)<=30);
+  const win=Number(taskRange)||30;
+  const tasks=allModuleTasks().filter(t=>isFollowTask(t)&&followKindOf(t)===kind&&(win>=9999||daysUntil(t.due)<=win));
   const byStu=new Map();
   tasks.forEach(t=>t.assign.forEach(s=>{
     if(!byStu.has(s.id))byStu.set(s.id,{s,sts:[],ids:[],due:t.due});
@@ -3156,12 +3257,12 @@ function openAggregateNames(kind){
       <div class="agg-row-meta">${saEsc(x.s.program)} · ${saEsc(x.s.manager)} · 截止 ${fmtDate(x.due)}</div>
       <div class="agg-row-ops"><button class="btn btn-primary btn-sm" data-editstatus="${tid}|${x.s.id}|${saEsc(kind)}|agg|">切换状态</button><button class="btn btn-ghost btn-sm" data-aggdone="${tid}|${x.s.id}" data-aggkind="${kind}">标记完成</button></div></div>`;
   }).join('')||'<div style="color:var(--ink3);font-size:12px;padding:20px;text-align:center">该任务已全部完成</div>';
-  openListModal(kind+' · 待完成名单',rows,`共 ${pend.length} 人 · 近30天口径 · 点「切换状态」可登记报名结果`);
+  openListModal(kind+' · 待完成名单',rows,`共 ${pend.length} 人 · ${taskRange>=9999?'全部':taskRange+' 天内'}口径 · 点「切换状态」可登记报名结果`);
 }
 function recentAggRow(t){
   const feedback=t.agg&&t.kind==='课后反馈';
   /* V25 去重：赛事/项目名已在第一列标签显示，副行不再重复；表头已有总人数/已完成/未完成，数值下不再加说明 */
-  const sub=t.agg?`近30天 ${t.n} 条跟进 · 按学生去重`
+  const sub=t.agg?`${taskRange>=9999?'全部':taskRange+' 天内'} ${t.n} 条跟进 · 按学生去重`
                  :`${taskDueText(t)}${t.freq?' · '+t.freq:''}`;
   const btnLabel=feedback?'查看待反馈名单 →':'查看未完成名单 →';
   const btn=t.agg
@@ -3182,20 +3283,20 @@ function renderRecentSection(ranges,tasks,recent,un,focusedComp,opts){
      赛事分组只放「配置节点 + 发布所属任务」，不再混入 9 类标准跟进任务。 */
   const raceRecent=recent.filter(t=>t.module==='race');
   const otherTasks=tasks.filter(t=>t.module!=='race');
-  const aggs=followAggregates(otherTasks), plain=recent.filter(t=>!isFollowTask(t));
+  const aggs=followAggregates(otherTasks,taskRange), plain=recent.filter(t=>!isFollowTask(t));
   const grouped=k=>k==='race'?raceRecent:[...aggs.filter(a=>a.module===k),...plain.filter(t=>t.module===k)];
   const allList=[...aggs.filter(a=>a.module!=='race'&&!hide.includes(a.module)),...plain.filter(t=>!hide.includes(t.module))];
   const head='<tr><th>任务 / 项目</th><th>总人数</th><th>已完成人数</th><th>未完成人数</th><th>未完成名单</th></tr>';
   const rows=mods.map(([k,lb])=>{
     const list=grouped(k);
+    if(!list.length)return '';
     return `<div class="recent-group"><div class="recent-group-head">${lb}<span>${list.length} 项</span></div>
       <div style="overflow-x:auto"><table class="tbl rp-tbl"><thead>${head}</thead><tbody>
         ${list.slice(0,6).map(recentAggRow).join('')||'<tr><td colspan="5" class="rp-empty">当前时间窗内无任务</td></tr>'}
       </tbody></table></div></div>`;
   }).join('');
-  const raceHint=focusedComp?`赛事任务仅显示「${saEsc(focusedComp.name)}」的配置节点与发布任务，切换赛事即切换`:'赛事任务按配置节点与发布任务汇总';
   return `<div class="card ev2-card recent-card">
-    <div class="sec-head"><div class="sec-title">近期任务 <span class="hint">${raceHint} · 点击查看未完成名单</span></div>
+    <div class="sec-head"><div class="sec-title">近期任务</div>
       <span class="ev2-panel-actions"><button class="btn btn-ghost btn-sm" data-goto-memo title="查看全平台任务清单与日历">任务清单 →</button><div class="seg mini" id="taskRanges">${ranges.map(([n,l])=>`<button data-taskrange="${n}" class="${taskRange===n?'active':''}">${l}</button>`).join('')}</div>
       <select id="exportTaskSelect" class="export-task-sel" title="选择要导出的任务"><option value="">当前视图任务（${un.filter(t=>!hide.includes(t.module)).length} 条未完成）</option>${tasks.filter(t=>!hide.includes(t.module)).map(t=>`<option value="${t.id}">${trim2(t.title,18)} · ${MOD_LABEL[t.module]||'任务'}</option>`).join('')}</select>
       <button class="btn btn-primary btn-sm" id="btnExportUnfinished">导出未完成名单</button></span></div>
@@ -3204,32 +3305,7 @@ function renderRecentSection(ranges,tasks,recent,un,focusedComp,opts){
   </div>`;
 }
 
-/* 动态管理任务 / 促签任务配置弹窗 */
-function openDynamicRuleEditor(star,id){
-  const list=state.taskModules.dynamic[star]||[];
-  const r=id?list.find(x=>x.id===id):null;
-  openModal((r?'编辑':'新增')+'规则 · '+STAR_CARDS.find(x=>x[0]===star)[1],`
-    <div class="field"><label>任务内容</label><input id="drTitle" value="${r?.title||''}" placeholder="如 证据型反馈给家长 1 条（带数字与对比）"></div>
-    <div class="field"><label>执行说明</label><textarea id="drNote" placeholder="具体动作与验收标准">${r?.note||''}</textarea></div>
-    <div class="grid g2"><div class="field"><label>频率 / 触发</label><input id="drFreq" value="${r?.freq||''}" placeholder="每周 / 双周 / 节点触发 / 条件触发"></div>
-      <div class="field"><label>距今天数（截止）</label><input type="number" id="drDue" min="0" max="365" value="${r?.dueDays??3}"></div></div>
-    <div class="note-box">保存后按当前 ${STAR_CARDS.find(x=>x[0]===star)[1]} 学生自动应用，任务实例与完成进度即时更新。</div>`,
-  [{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'保存',cls:'btn-primary',fn:()=>{
-    const title=$('#drTitle').value.trim(); if(!title){toast('请填写任务内容');return;}
-    const data={title,note:$('#drNote').value.trim(),freq:$('#drFreq').value.trim(),dueDays:Math.max(0,+$('#drDue').value||0)};
-    if(r)Object.assign(r,data); else list.push({id:'D'+star.slice(1)+Date.now(),...data});
-    state.taskModules.dynamic[star]=list; save(); closeModal();
-    $('#content').innerHTML=renderEvents(); bindPage(); toast('动态管理任务已保存');
-  }}]);
-}
-function delDynamicRule(star,id){
-  const list=state.taskModules.dynamic[star]||[], r=list.find(x=>x.id===id); if(!r)return;
-  openModal('删除规则',`<div style="font-size:13px;color:var(--ink2)">确认删除「${r.title}」？该规则的完成记录将不再展示。</div>`,
-  [{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'确认删除',cls:'btn-primary',fn:()=>{
-    state.taskModules.dynamic[star]=list.filter(x=>x.id!==id); save(); closeModal();
-    $('#content').innerHTML=renderEvents(); bindPage(); toast('规则已删除');
-  }}]);
-}
+/* 促签任务配置弹窗 */
 function openPromoEditor(id){
   const list=state.taskModules.promo||[], p=id?list.find(x=>x.id===id):null;
   const comps=(state.competitions||[]).filter(c=>c.status==='on');
@@ -3277,8 +3353,7 @@ function renderAI(){
     {t:'星级自动判定',lv:'系统',c:'lv-auto',ic:'M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.8 1-6.1L3.2 9.4l6.1-.9L12 3z',bg:'var(--green-l)',col:'var(--green)',d:'系统按教务客观数据与规则自动判星，无需人工打分。',in:'客观数据 → 规则引擎 → 星级'}
   ];
   return `
-  <div class="page-head"><div class="page-title">AI 辅助输入</div>
-    <div class="page-desc">结构化叙述、归因、话术初稿交给 AI；星级由系统自动判定，不依赖人工。</div></div>
+  <div class="page-head"><div class="page-title">AI 辅助输入</div></div>
   <div class="grid g3 mb16">${cards.map(c=>`<div class="card ai-card"><div class="ac-head"><div class="ac-ico" style="background:${c.bg};color:${c.col}"><svg viewBox="0 0 24 24"><path d="${c.ic}"/></svg></div>
     <div><h4>${c.t}</h4><div class="ac-lv ${c.c}">${c.lv==='系统'?'● 系统自动':'● '+(c.lv==='自动'?'可全自动':'需人工确认')}</div></div></div><p>${c.d}</p><div class="ac-in">${c.in}</div></div>`).join('')}</div>
   <div class="card" style="padding:18px 20px">
@@ -3293,14 +3368,12 @@ function renderAI(){
 
 function renderIntegration(){
   return `
-  <div class="page-head"><div class="page-title">平台衔接</div>
-    <div class="page-desc">教务系统是唯一数据源；工作台按统一规则自动判定星级并生成面向家长的学习报告。</div></div>
+  <div class="page-head"><div class="page-title">平台衔接</div></div>
   <div class="card" style="padding:20px 22px">
     <div class="sec-title mb16">数据流向</div>
     <div class="flow-steps"><div class="fs"><b>① 教务系统</b><span>出勤/作业/提问/响应时长/课表/测评/作业文档</span></div><div class="fs-arrow">→</div>
       <div class="fs"><b>② 学习管理平台</b><span>只读同步 → 规则引擎自动定星 → 任务提醒</span></div><div class="fs-arrow">→</div>
       <div class="fs"><b>③ 家长报告</b><span>学习周报/月报（含往年分数线参考）导出</span></div></div>
-    <div class="note-box" style="margin-top:18px"><b>自动判定所需字段：</b>按次出勤明细、作业提交时间、课堂提问次数、家校响应时长、连续缺课、课表进度、测评记录。主动性由提问次数自动分档，家长响应由响应时长自动分档，均不需要人工打分。</div>
   </div>
   <div class="grid g2" style="margin-top:16px">
     <div class="card" style="padding:20px 22px"><div class="sec-title mb16">字段映射</div>
@@ -3323,8 +3396,7 @@ function renderIntegration(){
 }
 function renderRules(){
   return `
-  <div class="page-head"><div class="page-title">规则与口径</div>
-    <div class="page-desc">星级判定口径、服务策略与数据边界的总览。实际可编辑规则在「星级规则配置」。</div></div>
+  <div class="page-head"><div class="page-title">规则与口径</div></div>
   <div class="grid g2">
     <div class="card" style="padding:20px 22px"><div class="sec-title mb16">星级判定（系统自动）</div>
       <div style="font-size:13px;color:var(--ink2);line-height:1.9">
@@ -3352,6 +3424,42 @@ function listRows(list){
     ${personCell(s,starBadge(s.star))}
     <div style="font-size:11.5px;color:var(--ink2)">出勤 ${attRate(s)}% · 作业 ${hwRate(s)}%</div></div>`).join('')||'<div style="color:var(--ink3);font-size:12px;padding:20px;text-align:center">无匹配学生</div>';
 }
+/* V26：全局问答 —— 轻量意图匹配，回答里给出可点击的系统功能入口 */
+const QA_INTENTS=[
+  {k:['星级','定星','降星','升星','评级'],page:'rating',label:'评级管理',a:'星级在「评级管理」查看与复核；规则口径在「星级规则配置」维护。'},
+  {k:['规则','阈值','权重','否决'],page:'starRules',label:'星级规则配置',a:'星级维度权重、分档阈值与否决/保底条件都在「星级规则配置」里调整。'},
+  {k:['学生','档案','成绩','作业','出勤','课消','课表'],page:'students',label:'学生档案',a:'点学生姓名打开完整档案，12 个面板可录入与查看班级/课表/作业/课消/成绩等。'},
+  {k:['赛事','比赛','节点','任务','发布'],page:'events',label:'赛事与任务',a:'赛事解读、任务发布与备忘录在「赛事与任务」，任务发布支持按星级多选范围。'},
+  {k:['课表','日历','排课','月历'],page:'calendar',label:'课表月历',a:'「课表月历」按日期查看全部课程，蓝色待上课、黄色已上课、灰色已反馈。'},
+  {k:['课时','课消','统计','导出'],page:'hours',label:'课时统计',a:'「课时统计」按竞赛汇总本月课消，逐课节明细可导出 CSV。'},
+  {k:['报告','周报','月报','家长','导出报告'],page:'reports',label:'报告中心',a:'「报告中心」选择学生与报告类型即可生成周报/月报，支持打印与导出。'},
+  {k:['质检','逾期','超时','绩效','排名','内部'],page:'internal',label:'内部管理',a:'「内部管理」含学管服务数据、任务质检与课消排名，支持导出明细。'},
+  {k:['优惠码','收款','到款','码'],page:'coupons',label:'优惠码管理',a:'「优惠码管理」支持批量导入、使用登记与收款截图上传到款确认。'},
+  {k:['AI','话术','辅助','生成'],page:'ai',label:'AI 辅助输入',a:'「AI 辅助输入」可生成学情叙述、改进建议与家长话术初稿。'}
+];
+function qaAnswer(q){
+  const t=String(q||'').toLowerCase();
+  const hit=QA_INTENTS.find(x=>x.k.some(k=>t.includes(String(k).toLowerCase())));
+  return hit?{text:hit.a,page:hit.page,label:hit.label}
+            :{text:'我可以帮你找到这些功能：星级评级、学生档案、赛事任务、课表月历、课时统计、报告中心、内部管理、优惠码、AI 辅助。试试直接说功能名。',page:'',label:''};
+}
+function openGlobalQA(){
+  openModal('问一问 · 系统功能导航',`<div class="gqa">
+    <div class="gqa-tip">输入你想做的事，我会告诉你去哪个页面，并一键带你过去。</div>
+    <div class="gqa-input"><input id="gqaQ" placeholder="如：在哪里看学生成绩 / 怎么发布星级任务"><button class="btn btn-primary btn-sm" id="gqaSend">提问</button></div>
+    <div class="gqa-out" id="gqaOut">试试点下面的常见问题：</div>
+    <div class="gqa-quick">${['怎么给学生定星','在哪里看成绩','怎么发布任务','课时怎么导出'].map(q=>`<button class="gqa-chip" data-gqa="${q}">${q}</button>`).join('')}</div>
+  </div>`,[{t:'关闭',cls:'btn-ghost',fn:closeModal}],{wide:false});
+  const ask=()=>{
+    const q=$('#gqaQ')?.value.trim(); if(!q)return;
+    const r=qaAnswer(q);
+    $('#gqaOut').innerHTML=`<div class="gqa-a">${saEsc(r.text)}</div>${r.page?`<button class="btn btn-primary btn-sm gqa-go" data-goto="${r.page}">前往「${saEsc(r.label)}」→</button>`:''}`;
+    const go=$('#gqaOut [data-goto]'); if(go)go.onclick=()=>{closeModal();navigate(go.dataset.goto);};
+  };
+  $('#gqaSend').onclick=ask;
+  $('#gqaQ').onkeydown=e=>{if(e.key==='Enter')ask();};
+  $$('.gqa-chip').forEach(b=>b.onclick=()=>{$('#gqaQ').value=b.dataset.gqa;ask();});
+}
 function openStarGroup(key){
   const scoped=state.students.filter(s=>dashCat==='all'||catOf(s)===dashCat);
   let list;
@@ -3366,7 +3474,7 @@ function openAllStudents(list){ openListModal('学生名单',listRows(list),`共
 function openAllReminders(list){
   const rows=list.map(x=>{const du=daysUntil(x.date);return `<div class="list-row" data-stu="${x.s.id}">
     <div class="node-ic ${du<0?'ic-red':'ic-brand'}"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
-    <div style="flex:1"><div style="font-weight:600;font-size:13px">${x.s.name} ${FOLLOW_TYPES.includes(x.kind)?followTypeTag(x.kind):''}</div><div style="font-size:11.5px;color:var(--ink3)">${x.s.program} · ${FOLLOW_TYPES.includes(x.kind)?x.note||'':x.kind||x.type||''}</div></div>
+    <div style="flex:1"><div style="font-weight:600;font-size:13px">${saEsc(x.isClass?x.className:x.s.name)} ${FOLLOW_TYPES.includes(x.kind)?followTypeTag(x.kind):''}</div><div style="font-size:11.5px;color:var(--ink3)">${saEsc(x.s.program)} · ${FOLLOW_TYPES.includes(x.kind)?x.note||'':x.kind||x.type||''}</div></div>
     <div class="node-time ${du<0?'od':''}">${du<0?'逾期 '+Math.abs(du)+' 天':du===0?'今天':'剩 '+du+' 天'}</div></div>`;}).join('')||'<div style="color:var(--ink3);font-size:12px;padding:20px;text-align:center">无提醒</div>';
   openListModal('全部提醒',rows,`共 ${list.length} 条`);
 }
@@ -3509,13 +3617,21 @@ function openScriptType(){
 }
 
 /* ============ 任务发布：发布 / 编辑 / 删除 ============ */
-function pubTargets(scope,scopeValue){
-  const ss=state.students||[];
-  if(scope==='all')return ss;
-  if(scope==='program')return ss.filter(s=>s.program===scopeValue);
-  if(scope==='class')return ss.filter(s=>s.className===scopeValue);
-  if(scope==='student')return ss.filter(s=>(scopeValue||[]).includes(s.id));
+function pubTargets(scope,scopeValue,starFilter){
+  let ss=state.students||[];
+  if(scope==='program')ss=ss.filter(s=>s.program===scopeValue);
+  else if(scope==='class')ss=ss.filter(s=>s.className===scopeValue);
+  else if(scope==='student')ss=ss.filter(s=>(scopeValue||[]).includes(s.id));
+  /* 星级多选：勾选则取交集，未勾选=不限星级 */
+  if(Array.isArray(starFilter)&&starFilter.length){
+    const set=new Set(starFilter.map(String));
+    ss=ss.filter(s=>set.has(String(s.star)));
+  }
   return ss;
+}
+function readPubStars(){
+  const boxes=$$('input[name="pubStar"]');
+  return boxes.length?boxes.filter(x=>x.checked).map(x=>x.value):null;   /* 编辑弹窗无星级控件时沿用原值 */
 }
 function refreshPubScope(){
   const scope=$('input[name="pubScope"]:checked')?.value||'all';
@@ -3523,12 +3639,18 @@ function refreshPubScope(){
   Object.entries(map).forEach(([k,sel])=>{const el=$(sel);if(el)el.style.display=(scope===k?'':'none');});
   const hint=$('#pubScopeHint');
   if(hint){
-    let n=0,desc=PUB_SCOPE_LABEL[scope];
-    if(scope==='program'){const v=$('#pubProgram')?.value;n=pubTargets('program',v).length;desc=v?`项目「${v}」`:'选择项目';}
-    else if(scope==='class'){const v=$('#pubClass')?.value;n=pubTargets('class',v).length;desc=v?`班级「${v}」`:'选择班级';}
-    else if(scope==='student'){const ids=$$('#pubStudents input:checked').map(x=>x.value);n=ids.length;desc=`已选 ${n} 名学生`;}
-    else n=pubTargets('all').length;
-    hint.textContent=`将同步给 ${desc} · ${n} 人`;
+    const stars=readPubStars();
+    let scopeValue='';
+    if(scope==='program')scopeValue=$('#pubProgram')?.value||'';
+    else if(scope==='class')scopeValue=$('#pubClass')?.value||'';
+    else if(scope==='student')scopeValue=$$('#pubStudents input:checked').map(x=>x.value);
+    const n=pubTargets(scope,scopeValue,stars).length;
+    let desc=PUB_SCOPE_LABEL[scope];
+    if(scope==='program'&&scopeValue)desc=`项目「${scopeValue}」`;
+    else if(scope==='class'&&scopeValue)desc=`班级「${scopeValue}」`;
+    else if(scope==='student')desc=`已选 ${(scopeValue||[]).length} 名学生`;
+    const starTxt=stars.length?` · ${stars.map(v=>PUB_STAR_LABEL[+v]).join('+')}`:' · 不限星级';
+    hint.textContent=`将同步给 ${desc}${starTxt} · ${n} 人`;
   }
 }
 function publishTask(pubId){
@@ -3536,6 +3658,10 @@ function publishTask(pubId){
   const editing=!!pubId, cur=editing?state.publishedTasks.find(p=>p.id===pubId):null;
   const type=$('#pubType')?.value||(cur?.type||'race'), title=$('#pubTitle')?.value.trim(), due=$('#pubDue')?.value;
   const note=$('#pubNote')?.value.trim()||'', scope=$('input[name="pubScope"]:checked')?.value||'all';
+  /* 编辑弹窗与主发布表单同时存在于 DOM，不能用 DOM 读取星级：
+     编辑时一律沿用原 starFilter，只有新建才从主表单读取 */
+  const stars=editing?(Array.isArray(cur?.starFilter)?cur.starFilter.slice():[])
+                     :(readPubStars()||[]);
   if(!title||!due){toast('请填写任务标题与 DDL');return;}
   let scopeValue='';
   if(scope==='program')scopeValue=$('#pubProgram')?.value||'';
@@ -3543,16 +3669,16 @@ function publishTask(pubId){
   else if(scope==='student')scopeValue=$$('#pubStudents input:checked').map(x=>x.value);
   if((scope==='program'||scope==='class')&&!scopeValue){toast('请选择'+PUB_SCOPE_LABEL[scope]);return;}
   if(scope==='student'&&(!scopeValue||!scopeValue.length)){toast('请至少选择一名学生');return;}
-  const targets=pubTargets(scope,scopeValue); if(!targets.length){toast('该范围内暂无学生');return;}
+  const targets=pubTargets(scope,scopeValue,stars); if(!targets.length){toast('该范围内暂无学生');return;}
   const sids=targets.map(s=>s.id);
   if(editing&&cur){
     /* 编辑：更新记录与范围；已完成的保留 */
     const oldDone=new Set((cur.sids||[]).filter(sid=>taskStatus(cur.id,sid)==='done'));
-    Object.assign(cur,{type,title,note,due,scope,scopeValue,sids});
+    Object.assign(cur,{type,title,note,due,scope,scopeValue,starFilter:stars,sids});
     sids.forEach(sid=>{if(oldDone.has(sid))setTaskStatus(cur.id,sid,'done');});
     toast('任务已更新，共 '+sids.length+' 人');
   }else{
-    state.publishedTasks.unshift({id:'PT'+Date.now(),type,title,note,due,scope,scopeValue,sids,createdAt:today()});
+    state.publishedTasks.unshift({id:'PT'+Date.now(),type,title,note,due,scope,scopeValue,starFilter:stars,sids,createdAt:today()});
     toast('任务已发布，同步给 '+sids.length+' 人');
   }
   save();closeModal();$('#content').innerHTML=renderEvents();bindPage();
@@ -3565,7 +3691,7 @@ function openPubEditor(pubId){
       <div class="field"><label>DDL 截止日期</label><input type="date" id="pubDue" value="${cur.due}"></div></div>
     <div class="field"><label>任务标题</label><input class="form-input" id="pubTitle" value="${saEsc(cur.title)}"></div>
     <div class="field"><label>任务说明</label><textarea class="form-input" id="pubNote" rows="3">${saEsc(cur.note||'')}</textarea></div>
-    <div class="dm-hint">原同步范围：${PUB_SCOPE_LABEL[cur.scope]||cur.scope}${cur.scopeValue?' · '+saEsc(Array.isArray(cur.scopeValue)?cur.scopeValue.join('、'):cur.scopeValue):''}。如需修改范围，请在页面表单重新发布一条。</div>
+    <div class="dm-hint">原同步范围：${PUB_SCOPE_LABEL[cur.scope]||cur.scope}${cur.scopeValue?' · '+saEsc(Array.isArray(cur.scopeValue)?cur.scopeValue.join('、'):cur.scopeValue):''}${Array.isArray(cur.starFilter)&&cur.starFilter.length?' · 星级 '+cur.starFilter.map(v=>PUB_STAR_LABEL[+v]||v).join('+'):' · 不限星级'}。如需修改范围，请删除后重新发布。</div>
   </div>`,[{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'保存修改',cls:'btn-primary',fn:()=>publishTask(pubId)}],{wide:true});
 }
 function delPub(pubId){
@@ -3830,7 +3956,10 @@ document.addEventListener('click',e=>{
   const cpi=e.target.closest('#btnCpImport'); if(cpi){openCouponImport();return;}
   const cpa=e.target.closest('#btnCpAdd'); if(cpa){openCouponEditor(null);return;}
   const cpe=e.target.closest('#btnCpExport'); if(cpe){exportCoupons();return;}
+  const cpr=e.target.closest('[data-cprole]'); if(cpr){cpRole=cpr.dataset.cprole;cpStatus='all';navigate('coupons');return;}
   const cpu=e.target.closest('[data-cp-use]'); if(cpu){openCouponUse(cpu.dataset.cpUse);return;}
+  const cpv=e.target.closest('[data-cp-verify]'); if(cpv){openCouponVerify(cpv.dataset.cpVerify);return;}
+  const cps=e.target.closest('[data-cp-settle]'); if(cps){openCouponSettle(cps.dataset.cpSettle);return;}
   const cped=e.target.closest('[data-cp-edit]'); if(cped){openCouponEditor(cped.dataset.cpEdit);return;}
   const cpd=e.target.closest('[data-cp-del]'); if(cpd){delCoupon(cpd.dataset.cpDel);return;}
   const cpst=e.target.closest('#cpStatusFilter button'); if(cpst){$$('#cpStatusFilter button').forEach(b=>b.classList.toggle('active',b===cpst));cpStatus=cpst.dataset.cps;refreshCouponTable();return;}
@@ -3855,15 +3984,21 @@ document.addEventListener('click',e=>{
   const fet=e.target.closest('[data-editfollow]'); if(fet){openFollowEditor(undefined,fet.dataset.editfollow);return;}
   const fd=e.target.closest('[data-fudone]'); if(fd){
     const f=(state.followUps||[]).find(x=>x.id===fd.dataset.fudone);
-    if(f){f.done=true;save();navigate(currentPage);toast('跟进任务已完成');}
+    if(f){f.done=true;logFollowToComm(f);save();navigate(currentPage);toast('任务已完成，已写入沟通记录');}
     return;}
   const std=e.target.closest('[data-satask-done]'); if(std){
     const [kind,id,sid]=std.dataset.sataskDone.split('|');
-    if(kind==='follow'){const f=(state.followUps||[]).find(x=>x.id===id);if(f){f.done=true;save();}}
+    if(kind==='follow'){const f=(state.followUps||[]).find(x=>x.id===id);if(f){f.done=true;logFollowToComm(f);save();}}
     else setTaskStatus(id,sid,'done');
     rerenderSATab();toast('已标记完成');return;}
   const st=e.target.closest('[data-satab]'); if(st){if(saTab!==st.dataset.satab)saSub='records';saTab=st.dataset.satab;rerenderSATab();return;}
   const ss=e.target.closest('[data-sasub]'); if(ss){saSub=ss.dataset.sasub;rerenderSATab();return;}
+  const rr=e.target.closest('#btnRecalcRank'); if(rr){
+    let n=0;
+    (state.students||[]).forEach(st=>(st.scores||[]).forEach(r=>{const rk=calcScoreRank(st,r);if(rk&&r.rank!==rk){r.rank=rk;n++;}}));
+    save();rerenderSATab();toast(n?'排名已按同类型/项目/科目重算 '+n+' 条':'排名已是最新');
+    return;
+  }
   const san=e.target.closest('[data-sa-new]'); if(san){saOpenEditor(san.dataset.saNew,null);return;}
   const sae=e.target.closest('[data-sa-edit]'); if(sae){const [k,i]=sae.dataset.saEdit.split('|');saOpenEditor(k,i);return;}
   const sad=e.target.closest('[data-sa-del]'); if(sad){const [k,i]=sad.dataset.saDel.split('|');saDeleteRec(k,i);return;}
@@ -3882,15 +4017,13 @@ document.addEventListener('click',e=>{
   const sacf=e.target.closest('[data-sa-confirm]'); if(sacf){saConfirmConsume(sacf.dataset.saConfirm);return;}
   const nav=e.target.closest('#nav .nav-item'); if(nav){navigate(nav.dataset.page);return;}
   const md=e.target.closest('[data-module]'); if(md){eventModule=md.dataset.module;$('#content').innerHTML=renderEvents();bindPage();return;}
-  const ad=e.target.closest('[data-adddyn]'); if(ad){openDynamicRuleEditor(ad.dataset.adddyn);return;}
-  const ed=e.target.closest('[data-editdyn]'); if(ed){const [k,id]=ed.dataset.editdyn.split('|');openDynamicRuleEditor(k,id);return;}
-  const dd=e.target.closest('[data-deldyn]'); if(dd){const [k,id]=dd.dataset.deldyn.split('|');delDynamicRule(k,id);return;}
   const ep=e.target.closest('[data-editpromo]'); if(ep){openPromoEditor(ep.dataset.editpromo);return;}
   const dp=e.target.closest('[data-delpromo]'); if(dp){delPromo(dp.dataset.delpromo);return;}
   const pg=e.target.closest('[data-goto]'); if(pg){navigate(pg.dataset.goto);return;}
   /* V23 课表月历：切月 / 点选某天 / 清除筛选 / 重置 / 直达学生档案课表 */
   const cmo=e.target.closest('[data-calmonth]'); if(cmo){const v=cmo.dataset.calmonth;calMonthOffset=v==='0'?0:calMonthOffset+Number(v);calDay='';$('#content').innerHTML=renderCalendar();bindPage();return;}
   const cdy=e.target.closest('[data-calday]'); if(cdy){const d=cdy.dataset.calday;calDay=calDay===d?'':d;$('#content').innerHTML=renderCalendar();bindPage();return;}
+  const cfb=e.target.closest('[data-calfb]'); if(cfb){markLessonFeedback(cfb.dataset.calfb);return;}
   const ccl=e.target.closest('[data-calclear]'); if(ccl){calDay='';$('#content').innerHTML=renderCalendar();bindPage();return;}
   const crs=e.target.closest('[data-calreset]'); if(crs){calQ='';calStudent='all';calOnlyPending=false;calMonthOffset=0;calDay='';$('#content').innerHTML=renderCalendar();bindPage();return;}
   const ccg=e.target.closest('[data-calclass]'); if(ccg){calQ=ccg.dataset.calclass;$('#content').innerHTML=renderCalendar();bindPage();const el=$('#calSearch');if(el)el.focus();return;}
@@ -3921,7 +4054,7 @@ document.addEventListener('click',e=>{
     if(kind==='recenttasks'){
       const tasks=allModuleTasks();
       const plain=tasks.filter(t=>(taskRange>=9999||daysUntil(t.due)<=taskRange)&&!isFollowTask(t)).sort((a,b)=>daysUntil(a.due)-daysUntil(b.due));
-      openAllRecent([...followAggregates(tasks),...plain]);
+      openAllRecent([...followAggregates(tasks,taskRange),...plain]);
     }
     return;}
   const of=e.target.closest('[data-openfiles]'); if(of){openFiles(of.dataset.openfiles);return;}
@@ -3985,6 +4118,24 @@ document.addEventListener('input',e=>{
     $$('.school-group',body).forEach(g=>{ g.style.display=$$('[data-list-row]',g).some(r=>r.style.display!=='none')?'':'none'; });
   }
 });
+/* V26：学生档案通用文件接收（选择 / 拖拽 / 粘贴共用），回填名称/类型/链接 */
+function acceptSAFile(f){
+  if(!f)return;
+  const nameEl=$('[data-saf="name"]'), kindEl=$('[data-saf="kind"]'), urlEl=$('[data-saf="url"]');
+  const hint=$('#saUploadHint');
+  if(nameEl&&!nameEl.value)nameEl.value=f.name||('粘贴文件_'+Date.now());
+  if(kindEl){
+    const t=String(f.type||'');
+    kindEl.value=/^image\//.test(t)?(/图片/.test(kindEl.options[1]?.text||'')?'图片':'image'):(/文档/.test(kindEl.options[0]?.text||'')?'文档':'doc');
+  }
+  if(urlEl){
+    const isImg=/^image\//.test(f.type||'');
+    if(isImg&&f.size<=200*1024&&window.FileReader){
+      const rd=new FileReader();rd.onload=()=>{urlEl.value=String(rd.result||'');};rd.readAsDataURL(f);
+    }else urlEl.value='local://'+(f.name||'file');
+  }
+  if(hint)hint.innerHTML='<span class="sa-file-ready">✓ 已就绪：'+saEsc(f.name||'粘贴文件')+'（'+Math.round((f.size||0)/1024)+' KB）· 可直接保存</span>';
+}
 /* V5 附件 / 作业：选择本地文件后自动回填名称、类型与链接 */
 document.addEventListener('change',e=>{
   const fi=e.target;
@@ -3999,19 +4150,30 @@ document.addEventListener('change',e=>{
     if(window.FileReader){const rd=new FileReader();rd.onload=()=>{const ta=$('#cpImportText');if(ta)ta.value=String(rd.result||'');toast('已读取文件，请确认后点「确认导入」');};rd.readAsText(f,'UTF-8');}
     return;
   }
+  if(fi.id==='cpSettleFile'){
+    const f=fi.files&&fi.files[0]; if(f)settleShot(f); return;
+  }
   if(fi.id==='cpShotFile'){
     const f=fi.files&&fi.files[0]; if(f)acceptCouponShot(f);
     return;
   }
   if(fi.id!=='saUploadFile')return;
-  const f=fi.files&&fi.files[0]; if(!f)return;
-  const nameEl=$('[data-saf="name"]'), kindEl=$('[data-saf="kind"]'), urlEl=$('[data-saf="url"]');
-  if(nameEl&&!nameEl.value)nameEl.value=f.name;
-  if(kindEl)kindEl.value=/^image\//.test(f.type)?'图片':'文档';
-  const hint=$('#saUploadHint'); if(hint)hint.textContent='已选择：'+f.name+'（'+Math.round(f.size/1024)+' KB）';
-  if(urlEl&&/^image\//.test(f.type)&&f.size<=200*1024&&window.FileReader){
-    const rd=new FileReader(); rd.onload=()=>{urlEl.value=String(rd.result||'');}; rd.readAsDataURL(f);
-  }else if(urlEl&&!urlEl.value)urlEl.value='local://'+f.name;
+  const f=fi.files&&fi.files[0]; if(f)acceptSAFile(f);
+});
+/* V26：档案弹窗拖拽 + Ctrl+V 粘贴上传（仅当焦点在档案弹窗内、目标不是输入框时接管） */
+document.addEventListener('paste',e=>{
+  if(!$('.modal')||!$('#saUploadDrop'))return;
+  const items=e.clipboardData?.items||[];
+  for(const it of items){
+    if(it.kind==='file'){const f=it.getAsFile();if(f){e.preventDefault();acceptSAFile(f);return;}}
+  }
+});
+document.addEventListener('dragover',e=>{const dz=$('#saUploadDrop');if(dz){e.preventDefault();dz.classList.add('dragover');}});
+document.addEventListener('dragleave',e=>{const dz=$('#saUploadDrop');if(dz&&!dz.contains(e.relatedTarget))dz.classList.remove('dragover');});
+document.addEventListener('drop',e=>{
+  const dz=$('#saUploadDrop'); if(!dz)return;
+  e.preventDefault(); dz.classList.remove('dragover');
+  const f=e.dataTransfer?.files?.[0]; if(f)acceptSAFile(f);
 });
 function bindPage(){
   $$('#periodSwitch .pbtn').forEach(b=>b.onclick=()=>{
@@ -4019,6 +4181,7 @@ function bindPage(){
     if(currentPage==='reports'){const el=$('#cfgPeriod');if(el)el.value=periodLabel();}
   });
   if(currentPage==='dashboard'){
+    const gqa=$('#btnGlobalQA'); if(gqa)gqa.onclick=openGlobalQA;
     $$('#dashCats button').forEach(b=>b.onclick=()=>{dashCat=b.dataset.cat;$('#content').innerHTML=renderDashboard();bindPage();});
     $$('#remRanges button').forEach(b=>b.onclick=()=>{remRange=+b.dataset.range;$('#content').innerHTML=renderDashboard();bindPage();});
     $$('#dashNodeRanges button').forEach(b=>b.onclick=()=>{dashNodeRange=+b.dataset.noderange;$('#content').innerHTML=renderDashboard();bindPage();});
@@ -4045,6 +4208,8 @@ function bindPage(){
     });
   }
   if(currentPage==='reports'){
+    const ct=$('#cfgType');
+    if(ct)ct.onchange=()=>{const el=$('#cfgPeriod');if(el)el.value=periodLabel(ct.value);};
     $$('.switch').forEach(sw=>sw.onclick=()=>{sw.classList.toggle('on');cfg[sw.dataset.cfg]=sw.classList.contains('on');});
     $('#btnGenReport').onclick=()=>{
       const s=state.students.find(x=>x.id===$('#cfgStudent').value);
@@ -4067,6 +4232,7 @@ function bindPage(){
     const pp=$('#pubProgram');if(pp)pp.onchange=refreshPubScope;
     const pc=$('#pubClass');if(pc)pc.onchange=refreshPubScope;
     $$('#pubStudents input').forEach(cb=>cb.onchange=refreshPubScope);
+    $$('input[name="pubStar"]').forEach(cb=>cb.onchange=refreshPubScope);
     refreshPubScope();
     $$('#compFilters button').forEach(b=>b.onclick=()=>{compFilter=b.dataset.cf;$('#content').innerHTML=renderEvents();bindPage();});
     $$('#evRemRanges button').forEach(b=>b.onclick=()=>{evRange=+b.dataset.evrange;$('#content').innerHTML=renderEvents();bindPage();});
@@ -4084,9 +4250,9 @@ function bindPage(){
 }
 /* ---------- 学生档案：教务式分区面板（信息头 + 12 标签 + 各面板录入） ---------- */
 const SA_TABS=[
-  ['classes','就读班级'],['schedule','课表'],['homework','作业记录'],['consume','课消明细'],
-  ['comm','沟通记录'],['scores','成绩管理'],['goods','物品'],['payment','交费记录'],
-  ['files','附件'],['dynamic','学员动态'],['tasks','任务清单'],['trial','试听记录']
+  ['classes','就读班级'],['schedule','课表'],['tasks','任务清单'],['homework','作业记录'],['consume','课消明细'],
+  ['comm','沟通记录'],['scores','成绩管理'],['files','附件'],['dynamic','学员动态'],
+  ['trial','试听记录'],['goods','物品'],['payment','交费记录']
 ];
 let saStudentId=null, saTab='scores', saSub='records';
 function saEsc(v){ return String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -4418,6 +4584,19 @@ function saComm(s){
   return `<div class="sa-block"><div class="sa-block-head"><span class="sa-block-title">沟通记录</span><span class="sa-tag soft">共 ${(s.logs||[]).length} 条</span>${saAddBtn('comm','新增沟通')}</div>
     ${logs?`<div class="sa-timeline">${logs}</div>`:saEmpty('还没有沟通记录','主动触达后可在此登记')}</div>`;
 }
+/* V26：按「考试类型 + 考试项目 + 考试科目」跨全体学生计算成绩排名（分数降序，同分并列） */
+function calcScoreRank(s,r){
+  const key=x=>[x.type||'',x.item||'',x.subject||''].join('|');
+  const k=key(r), score=+r.score;
+  if(isNaN(score))return '';
+  const all=[];
+  (state.students||[]).forEach(st=>(st.scores||[]).forEach(x=>{if(key(x)===k&&!isNaN(+x.score))all.push({sid:st.id,score:+x.score});}));
+  /* 同学生同组多次考试：只取该学生在此组的最高分参与排名，避免一人多次占榜 */
+  const best=new Map();
+  all.forEach(x=>{if(!best.has(x.sid)||best.get(x.sid)<x.score)best.set(x.sid,x.score);});
+  const rank=1+[...best.values()].filter(v=>v>score).length;
+  return String(rank);
+}
 function saScores(s){
   const list=s.scores||[];
   const scores=list.map(r=>+r.score).filter(n=>!isNaN(n));
@@ -4425,10 +4604,12 @@ function saScores(s){
   const delta=scores.length>1?(scores[scores.length-1]-scores[0]).toFixed(2):'0.00';
   const sub=saSub==='records'?`
     <div class="sa-table-wrap"><table class="sa-table sa-score-table"><thead><tr>
-      <th>考试名称</th><th>考试类型</th><th>考试科目</th><th>考试项目</th><th>成绩</th><th>排名</th><th>考试日期</th><th>备注</th><th>操作</th>
+      <th>考试名称</th><th>考试类型</th><th>考试科目</th><th>考试项目</th><th>成绩</th><th>排名</th><th>考试日期</th><th>考试存档</th><th>备注</th><th>操作</th>
     </tr></thead><tbody>${list.map((r,i)=>`<tr>
       <td><b>${saEsc(r.name)}</b></td><td>${saEsc(r.type)}</td><td>${saEsc(r.subject)}</td><td>${saEsc(r.item)}</td>
-      <td><b class="sa-score">${saEsc(r.score)}</b></td><td>${saEsc(r.rank)}</td><td>${fmtDate(r.date)}</td><td>${saEsc(r.note||'-')}</td><td>${saRowBtns('score',i)}</td>
+      <td><b class="sa-score">${saEsc(r.score)}</b></td><td>${saEsc(r.rank)}</td><td>${fmtDate(r.date)}</td>
+      <td>${r.url?(String(r.url).startsWith('data:image/')?`<a class="sa-link" href="${saEsc(r.url)}" target="_blank" rel="noopener">查看截图</a>`:`<a class="sa-link" href="${saEsc(r.url)}" target="_blank" rel="noopener">${saEsc(r.fileName||'打开存档')}</a>`):'<span style="color:var(--ink3)">—</span>'}</td>
+      <td>${saEsc(r.note||'-')}</td><td>${saRowBtns('score',i)}</td>
     </tr>`).join('')}</tbody></table></div>
     <div class="sa-table-foot">共 ${list.length} 条成绩记录</div>`
     : `<div class="sa-analysis">
@@ -4438,7 +4619,7 @@ function saScores(s){
       </div>`;
   return `<div class="sa-block"><div class="sa-block-head"><span class="sa-block-title">成绩管理</span>
       <div class="sa-subtabs"><button data-sasub="records" class="${saSub==='records'?'active':''}">成绩记录</button><button data-sasub="analysis" class="${saSub==='analysis'?'active':''}">成绩分析</button></div>
-      ${saSub==='records'?saAddBtn('score','新增成绩'):''}</div>${sub}</div>`;
+      ${saSub==='records'?`${saAddBtn('score','新增成绩')}<button class="btn btn-ghost btn-sm" id="btnRecalcRank">重算排名</button>`:''}</div>${sub}</div>`;
 }
 function saFiles(s){
   const fs=s.files||[];
@@ -4462,7 +4643,7 @@ function saSimpleTable(s,kind,title,keys,labels){
 /* 学生档案录入：通用表单 */
 const SA_FIELDS={
   class:[['name','班级名称','text',1],['teacher','授课老师','text'],['term','学期','text'],['status','状态','select',0,['在读','已结课']]],
-  score:[['name','考试名称','text',1],['type','考试类型','text'],['subject','考试科目','text'],['item','考试项目','text'],['score','成绩','text',1],['rank','排名','text'],['date','考试日期','date'],['note','备注','text']],
+  score:[['name','考试名称','text',1],['type','考试类型','select',0,['前测','期中测','期末测','阶段测','其他（填空）']],['typeOther','自定义类型（选「其他」时填）','text'],['subject','考试科目','text'],['item','考试项目','text'],['score','成绩','text',1],['rank','排名','text'],['date','考试日期','date'],['note','备注','text']],
   homework:[['name','作业文件','text',1],['topic','主题','text'],['kind','类型','select',0,['文档','图片']],['date','提交日期','date'],['url','链接','text'],['eval','作业评价 / 备注','textarea']],
   consume:[['date','核销日期','date',1],['lesson','课节名称','text'],['time','上课时间','text'],['lessons','课时','text',1],['teacher','导师','text'],['note','备注','text']],
   comm:[['date','沟通日期','date',1],['t','沟通类型','text'],['c','沟通内容','textarea',1]],
@@ -4500,18 +4681,33 @@ function saOpenEditor(kind,idx){
   const s=state.students.find(x=>x.id===saStudentId); if(!s)return;
   const defs=SA_FIELDS[kind]; if(!defs)return;
   const list=saRecordList(s,kind), rec=list[idx!=null?+idx:-1]||{};
-  const uploadRow=(kind==='homework'||kind==='file')
-    ? `<label class="sa-form-row full sa-upload"><span>上传本地文件</span><input type="file" id="saUploadFile"><small id="saUploadHint">选择文件后自动填入名称与类型；图片（≤200KB）会直接保存到本地，可点击「打开 / 在线查看」预览</small></label>`
+  const uploadRow=['homework','file','score'].includes(kind)
+    ? `<div class="sa-form-row full"><span>${kind==='score'?'考试文件 / 截图存档':'上传本地文件'}</span>
+        <label class="sa-upload-drop" id="saUploadDrop">
+          <input type="file" id="saUploadFile" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.gif,.webp">
+          <b>点击选择文件，或拖拽文件到此处，或 Ctrl+V 粘贴截图</b>
+          <small>支持 PDF / Word / 图片；图片 ≤200KB 直接存本地可预览，较大文件仅登记名称</small>
+        </label>
+        <small id="saUploadHint" class="sa-upload-hint">${rec.url?'当前已有附件：'+saEsc(rec.url.startsWith('data:')?'内嵌图片':rec.url):''}</small>
+      </div>`
     : '';
   /* V7：沟通类型填写记忆 —— 新增沟通自动带入上次类型，并提供历史类型下拉 */
   const commMemory=state.commTypeMemory||[];
   const commHint=kind==='comm'?`<div class="sa-comm-memory"><b>沟通类型已记忆</b>：新增沟通自动带入上次填写的「${saEsc(commMemory[0]||'课后反馈')}」，可直接修改或点输入框选历史类型，不用每次重打一遍。</div>`:'';
+  /* V26：考试类型自定义值回显 —— 原类型不在预设项里时，下拉落到「其他（填空）」并把原值放进自定义框 */
+  const scoreTypeOpts=['前测','期中测','期末测','阶段测','其他（填空）'];
+  const recType=String(rec.type||'');
+  const isCustomType=kind==='score'&&recType&&!scoreTypeOpts.includes(recType);
+  const shownType=kind==='score'?(isCustomType?'其他（填空）':(recType||'前测')):null;
   const body=uploadRow+commHint+defs.map(f=>{
     const [k,lb,type,req,opts]=f;
     let val=rec[k]!=null?rec[k]:(type==='date'?today():'');
     if(kind==='comm'&&k==='t'&&idx==null&&!val)val=commMemory[0]||'课后反馈'; /* V7 记忆默认值 */
-    if(type==='select')return `<label class="sa-form-row"><span>${lb}</span><select data-saf="${k}">${opts.map(o=>`<option ${o===val?'selected':''}>${o}</option>`).join('')}</select></label>`;
+    if(kind==='score'&&k==='type')val=shownType;
+    if(kind==='score'&&k==='typeOther'&&isCustomType)val=recType;
+    if(type==='select')return `<label class="sa-form-row"><span>${lb}</span><select data-saf="${k}"${kind==='score'&&k==='type'?' id="saScoreType"':''}>${opts.map(o=>`<option ${o===val?'selected':''}>${o}</option>`).join('')}</select></label>`;
     if(type==='textarea')return `<label class="sa-form-row full"><span>${lb}${req?' *':''}</span><textarea data-saf="${k}" rows="3">${saEsc(val)}</textarea></label>`;
+    if(kind==='score'&&k==='typeOther')return `<label class="sa-form-row" id="saTypeOtherRow" style="display:none"><span>${lb}</span><input data-saf="typeOther" type="text" value="${saEsc(val)}" placeholder="如 校内月考 / 模考（自定义）"></label>`;
     const isCommType=kind==='comm'&&k==='t';
     return `<label class="sa-form-row"><span>${lb}${req?' *':''}</span><input data-saf="${k}" type="${type}" value="${saEsc(val)}"${isCommType?' list="saCommTypes" placeholder="可直接输入或从历史类型中选择"':''}></label>`;
   }).join('')+(kind==='comm'?`<datalist id="saCommTypes">${commMemory.map(t=>`<option value="${saEsc(t)}"></option>`).join('')}</datalist>`:'');
@@ -4527,6 +4723,15 @@ function saOpenEditor(kind,idx){
           out[k]=v;
         });
         if(!ok){toast('请填写必填项');return;}
+        if(['homework','file','score'].includes(kind)&&$('#saUploadHint')?.textContent.includes('已就绪')){
+          out.fileName=$('[data-saf="name"]')?.value||'附件';
+        }
+        /* V26：考试类型选「其他（填空）」时用自定义值；排名按同类型+同项目+同科目自动计算 */
+        if(kind==='score'){
+          if(out.type==='其他（填空）')out.type=(out.typeOther||'其他').trim()||'其他';
+          delete out.typeOther;   /* 自定义框仅用于录入，不随记录保存 */
+          const rk=calcScoreRank(s,out); if(rk)out.rank=rk;
+        }
         /* V7：保存沟通后把本次类型提到记忆最前，下次新增自动带入 */
         if(kind==='comm'&&out.t){
           const ct=String(out.t).trim();
@@ -4541,6 +4746,14 @@ function saOpenEditor(kind,idx){
         saTab=tabMap[kind]||'scores';saSub='records';rerenderSATab();toast('已保存');
       }}
     ]);
+  /* V26：考试类型选「其他（填空）」才显示自定义输入框 */
+  if(kind==='score'){
+    const sel=$('#saScoreType'), row=$('#saTypeOtherRow');
+    if(sel&&row){
+      const sync=()=>{row.style.display=sel.value==='其他（填空）'?'':'none';};
+      sel.onchange=sync; sync();
+    }
+  }
 }
 function saDeleteRec(kind,idx){
   const s=state.students.find(x=>x.id===saStudentId); if(!s)return;
