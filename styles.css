@@ -1045,49 +1045,11 @@ body{background:var(--bg);background-image:none}
 .cs-bulk-meta b{color:#d97706}
 .cs-bulk-btns{display:flex;gap:6px;flex-wrap:wrap}
 .cs-bulk-btns .btn{white-space:nowrap;padding:5px 9px;font-size:11.5px}
-/* ④ 优惠码管理 */
-.cp-kpi{padding:14px 18px}
-.cp-kpi span{display:block;font-size:11.5px;color:var(--ink3)}
-.cp-kpi b{display:block;font-size:24px;color:#1f2d28;margin-top:6px;font-variant-numeric:tabular-nums}
-.cp-kpi b.cp-green{color:#009268}
-.cp-kpi b.cp-amber{color:#d97706}
-.cp-card{padding:18px 20px}
-.cp-actions{display:flex;gap:8px;flex-wrap:wrap}
-.cp-filterbar{margin-bottom:12px}
-.cp-summary{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
-.cp-chip{display:flex;align-items:baseline;gap:7px;background:#f2f9f5;border:1px solid #dcefe5;border-radius:8px;padding:6px 10px;font-size:11.5px;color:var(--ink2)}
-.cp-chip b{font-size:12px;color:#1f6b50}
-.cp-chip span{color:var(--ink3)}
-.cp-table-wrap{overflow-x:auto}
-.cp-tbl th,.cp-tbl td{font-size:12px;padding:9px 10px;white-space:nowrap;text-align:center}
-.cp-tbl th{background:#f7faf8}
-.cp-tbl td:first-child,.cp-tbl td:nth-child(8){text-align:left}
-.cp-code{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#1f2d28;letter-spacing:.3px}
-.cp-dim{color:var(--ink3)}
-.cp-note{max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cp-ops{white-space:nowrap}
-.cp-ops .btn{padding:4px 8px;font-size:11px;margin:0 2px}
-.cp-link{color:#009268;font-size:11.5px;text-decoration:none;border-bottom:1px dashed #009268}
-.cp-form{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:4px 2px}
-.cp-form .sa-form-row.full{grid-column:1/-1}
-.cp-form textarea{width:100%;box-sizing:border-box;resize:vertical}
-.cp-tip{grid-column:1/-1;background:#f2f9f5;border:1px solid #dcefe5;border-radius:8px;padding:10px 12px;font-size:12px;color:var(--ink2);line-height:1.7}
-.cp-tip.small{background:#fafcfb;font-size:11px;color:var(--ink3)}
-.cp-tip b{color:#1f6b50}
-@media(max-width:980px){.cp-form{grid-template-columns:1fr}.cp-actions{width:100%;justify-content:flex-start}}
-/* V25：优惠码收款截图 拖拽/粘贴上传 + 到款确认 */
-.cp-dropzone{border:1.5px dashed var(--brand);border-radius:10px;background:#f6fcf9;padding:16px 12px;text-align:center;color:var(--ink2);cursor:pointer;transition:.15s}
-.cp-dropzone:hover,.cp-dropzone.drag{background:#eaf7f0;border-color:#18a67a}
-.cp-dropzone svg{display:block;margin:0 auto 6px;color:#009268}
-.cp-dropzone>div{font-size:12.5px;margin-bottom:4px}
-.cp-dropzone small{font-size:10.5px;color:var(--ink3)}
-.cp-filelabel{color:#009268;text-decoration:underline;cursor:pointer}
-.cp-filelabel input{display:none}
-.cp-shot-preview{margin-top:8px}
-.cp-shot-ok{font-size:11.5px;color:#0b6c46;background:#e8f7f0;border-radius:6px;padding:5px 9px;display:inline-block}
-.cp-paid-row{align-items:center}
-.cp-paid-btns{display:flex;gap:8px}
-.cp-paid-btns .btn.active{background:var(--brand-l);color:var(--brand);border-color:var(--brand)}
+/* 班课点名弹窗版式（原复用优惠码样式，删除优惠码后独立定义） */
+.cs-bulk-form{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:4px 2px}
+.cs-bulk-tip{grid-column:1/-1;background:#f2f9f5;border:1px solid #dcefe5;border-radius:8px;padding:10px 12px;font-size:12px;color:var(--ink2);line-height:1.7}
+.cs-bulk-tip b{color:#1f6b50}
+@media(max-width:980px){.cs-bulk-form{grid-template-columns:1fr}}
 /* V25：学生档案精简表格 */
 .rate-pair{font-size:10.5px;color:var(--ink3);margin-top:3px}
 .stu-star-cell{white-space:nowrap}
@@ -1770,18 +1732,27 @@ select{padding-right:30px;appearance:none;background-image:url("data:image/svg+x
 .cal-l-cls:hover{text-decoration:underline;color:#087a4d}
 .cal-l-mems{font-size:9.5px;font-weight:700;color:#0b6c46;background:#e8f7f0;border-radius:999px;padding:1px 7px;flex:none}
 
-/* V26d：优惠码流程化 —— 角色切换 + 四段流程条 */
-.cp-flow-card{padding:18px 20px;margin-bottom:16px}
-.cp-flow-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
-.cp-flow-title{font-size:13px;font-weight:700;color:var(--ink)}
-.cp-flow-steps{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.cp-flow-steps .cp-step{flex:1;min-width:150px;background:var(--bg);border:1px solid var(--line2);border-radius:9px;padding:10px 12px}
-.cp-flow-steps .cp-step b{display:block;font-size:12.5px;color:var(--brand);margin-bottom:3px}
-.cp-flow-steps .cp-step span{display:block;font-size:11px;color:var(--ink3);line-height:1.5}
-.cp-flow-steps i{font-style:normal;color:var(--ink3);font-size:14px}
-.cp-flow-note{margin-top:12px;font-size:11.5px;color:var(--ink2);background:var(--brand-l);border-radius:7px;padding:8px 11px}
-.cp-flow-note b{color:var(--brand)}
-/* V26e：课时统计时间维度控件 */
-.hrs-date{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;background:#fff;color:var(--ink)}
-/* V26e：课时统计时间维度控件 */
-.hrs-date{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;background:#fff;color:var(--ink)}
+/* 课时统计时间筛选：ClassIn 风格日期范围选择器 */
+.hrs-picker-wrap{position:relative}
+.hrs-range-btn{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font-size:12.5px;font-family:inherit;cursor:pointer;white-space:nowrap;transition:.15s}
+.hrs-range-btn:hover{border-color:var(--brand);color:var(--brand)}
+.hrs-range-btn svg{flex:none;color:var(--brand)}
+.hrs-picker-pop{position:absolute;top:calc(100% + 8px);left:0;z-index:60;width:560px;background:#fff;border:1px solid var(--line2);border-radius:12px;box-shadow:0 12px 32px rgba(23,43,36,.14);padding:14px 16px}
+.hrs-cal-top{display:flex;justify-content:space-between;margin-bottom:6px}
+.hrs-cal-nav{width:28px;height:28px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink2);font-size:18px;line-height:1;cursor:pointer}
+.hrs-cal-nav:hover{border-color:var(--brand);color:var(--brand)}
+.hrs-cal-months{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.hrs-cal-title{text-align:center;font-size:13px;font-weight:700;color:var(--ink);margin-bottom:8px}
+.hrs-cal-week{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-size:11px;color:var(--ink3);padding-bottom:5px}
+.hrs-cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.hrs-cal-cell{height:32px;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--ink2);border-radius:7px;cursor:pointer;transition:.12s}
+.hrs-cal-cell.blank{cursor:default}
+.hrs-cal-cell:not(.blank):hover{background:var(--brand-l);color:var(--brand)}
+.hrs-cal-cell.in-range{background:#eef7f3;border-radius:0}
+.hrs-cal-cell.sel{background:var(--brand);color:#fff;font-weight:700;border-radius:7px}
+.hrs-cal-cell.today{box-shadow:inset 0 0 0 1px var(--brand)}
+.hrs-cal-quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid var(--line2)}
+.hrs-cal-quick button{padding:4px 11px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink2);font-size:11.5px;cursor:pointer}
+.hrs-cal-quick button:hover{border-color:var(--brand);color:var(--brand)}
+.hrs-cal-foot{display:flex;align-items:center;justify-content:space-between;margin-top:10px;font-size:11.5px;color:var(--ink3)}
+@media(max-width:980px){.hrs-picker-pop{width:min(560px,92vw);left:auto;right:0}.hrs-cal-months{grid-template-columns:1fr}}

@@ -445,10 +445,10 @@ hcf=doc.querySelector('#hoursCompFilter');
 hcf.value='all';hcf.dispatchEvent(new window.Event('change',{bubbles:true}));
 console.log('✓ V7 hours statistics rebuilt to Excel reference layout');
 
-/* 15. V5.2 四项改造：课时统计独立板块 / 点击姓名提示 / 课消三按钮+批量 / 优惠码 */
+/* 15. V5.2 三项改造：课时统计独立板块 / 点击姓名提示 / 课消三按钮+批量 */
 const css52=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
 /* ① 独立板块与导航 */
-assert(doc.querySelector('#nav .nav-item[data-page="hours"]')&&doc.querySelector('#nav .nav-item[data-page="coupons"]'),'V5.2 two new workspace nav items');
+assert(doc.querySelector('#nav .nav-item[data-page="hours"]'),'V5.2 hours workspace nav item');
 click('#nav .nav-item[data-page="hours"]');
 assert(txt('#pageTitle')==='课时统计'&&doc.querySelector('.hours-intro'),'V5.2 hours page has its own intro + full panel');
 assert(!txt('#content').includes('学管服务数据'),'V5.2 hours page does not duplicate dashboard panels');
@@ -495,30 +495,7 @@ assert(doc.querySelectorAll('#modalBody [data-roll-toggle]').length<rollHeads.le
 click('[data-bulk-all]');
 assert(W.eval('pendingClassGroups().reduce((a,g)=>a+g.items.length,0)')===0,'V8 all-present quick update clears remaining pending lessons');
 click('#modalClose');
-/* ④ 优惠码管理 */
-click('#nav .nav-item[data-page="coupons"]');
-assert(txt('#pageTitle')==='优惠码管理'&&doc.querySelector('.cp-card'),'V5.2 coupon management page renders');
-assert(doc.querySelectorAll('.cp-kpi').length===4&&doc.querySelectorAll('.cp-tbl tbody tr').length>0,'V5.2 coupon KPIs + seeded code rows');
-assert(doc.querySelector('#btnCpImport')&&doc.querySelector('#btnCpAdd')&&doc.querySelector('#btnCpExport'),'V5.2 import / add / export entries');
-assert(doc.querySelector('.cp-summary .cp-chip'),'V5.2 per-competition coupon summary');
-click('#btnCpImport');
-assert(doc.querySelector('#cpImportText')&&doc.querySelector('#cpImportFile'),'V5.2 import modal has table textarea + CSV file input');
-const n0=doc.querySelectorAll('.cp-tbl tbody tr').length;
-doc.querySelector('#cpImportText').value='竞赛名称\t优惠码\t赛季\nNEC\tNEC-TEST-001\t2026 赛季\nBPA\tBPA-TEST-002\t2026 赛季\n物理碗\tPW-TEST-001\t2026 赛季';
-doc.querySelectorAll('#modalFoot button')[1].click();
-assert(doc.querySelectorAll('.cp-tbl tbody tr').length===n0+2,'V7 import accepts NEC/BPA/SIC only and skips other competitions');
-click('[data-cp-use]');
-assert(doc.querySelector('#cpFUsedBy')&&doc.querySelector('#cpShotFile')&&doc.querySelector('#cpFPayTime'),'V5.2 use form has user / receipt screenshot / transfer time');
-setVal('#cpFUsedBy','测试同学');
-doc.querySelector('#cpFPayTime').value='2026-11-24T15:30';
-doc.querySelectorAll('#modalFoot button')[1].click();
-assert(txt('#content').includes('测试同学'),'V5.2 use registration saved and shown in table');
-setVal('#cpSearch','测试同学');
-assert(doc.querySelectorAll('.cp-tbl tbody tr').length===1,'V5.2 coupon search filters rows');
-click('#btnCpExport');
-assert(txt('#toast').includes('已导出'),'V5.2 coupon CSV export works');
-setVal('#cpSearch','');
-console.log('✓ V5.2 hours page + click hint + attendance modes/bulk + coupon management');
+console.log('✓ V5.2 hours page + click hint + attendance modes/bulk');
 
 /* 16. V6：评级通知 + 降星审批流 + 内部管理分组（质检 / 学管绩效） */
 const css6=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
@@ -627,19 +604,11 @@ pfSel6.value=pm6;pfSel6.dispatchEvent(new window.Event('change',{bubbles:true}))
 assert(doc.querySelector('#perfMgrFilter').value===pm6,'V6 performance manager filter keeps selection');
 console.log('✓ V6 rating notices + demotion approval flow + internal management (QA + performance)');
 
-/* 17. V7 七项改造：优惠码范围 / 课时版式 / 星级管理 / 内部管理 / 表格居中 / 沟通记忆 / 结项报告 */
+/* 17. V7 六项改造：课时版式 / 星级管理 / 内部管理 / 表格居中 / 沟通记忆 / 结项报告 */
 const css7=fs.readFileSync(path.join(dir,'styles.css'),'utf8');
 let lastDownload7='';
 const OrigBlob7=window.Blob;
 window.Blob=function(parts,opts){ lastDownload7=String((parts||[]).join('')); return new OrigBlob7(parts,opts); };
-/* ① 优惠码只属于 NEC / BPA / SIC */
-click('#nav .nav-item[data-page="coupons"]');
-assert(txt('#content').includes('NEC / BPA / SIC'),'V7 coupon page states NEC/BPA/SIC scope');
-assert(Array.from(doc.querySelectorAll('.cp-summary .cp-chip')).length===3,'V7 coupon summary has exactly three competition chips');
-click('#btnCpAdd');
-const cpSel7=doc.querySelector('#cpFProgram');
-assert(cpSel7&&cpSel7.tagName==='SELECT'&&Array.from(cpSel7.options).map(o=>o.value).join(',')==='NEC,BPA,SIC','V7 coupon editor uses fixed 3-competition select');
-click('#modalClose');
 /* ② 课时统计：顶部搜索 + 双导出 + 7 列平铺明细 */
 click('#nav .nav-item[data-page="hours"]');
 assert(doc.querySelector('.hrs-toolbar')&&doc.querySelector('#hoursQ')&&doc.querySelector('#btnExportHoursAll')&&doc.querySelector('#btnExportHours'),'V7 hours toolbar has search + dual exports');
@@ -684,7 +653,7 @@ doc.querySelectorAll('#modalFoot button')[0].click();
 assert(txt('#toast').includes('结项报告已下载'),'V7 final report download triggers');
 assert(lastDownload7.includes('学生结项报告')&&lastDownload7.includes('附件清单')&&lastDownload7.includes('沟通记录')&&lastDownload7.includes('成绩记录')&&lastDownload7.includes('课消明细'),'V7 final report covers archive sections + attachment list');
 click('#modalClose');
-console.log('✓ V7 coupons / hours layout / star mgmt / internal / centering / comm memory / final report');
+console.log('✓ V7 hours layout / star mgmt / internal / centering / comm memory / final report');
 
 /* 18. V9：9 类任务按业务归属分三模块 + 学生档案任务清单 */
 const css9=fs.readFileSync(path.join(dir,'styles.css'),'utf8');

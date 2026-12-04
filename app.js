@@ -14,13 +14,11 @@ const $$ = (s, el=document) => Array.from(el.querySelectorAll(s));
 
 const PAGE_TITLES = {
   dashboard:'总览看板', students:'学生档案', calendar:'课表月历', rating:'星级管理',
-  reports:'报告中心', events:'赛事与任务', hours:'课时统计', coupons:'优惠码管理',
+  reports:'报告中心', events:'赛事与任务', hours:'课时统计',
   internal:'内部管理', qa:'质检', performance:'学管绩效',
   ai:'AI 辅助', integration:'平台衔接', rules:'规则与口径', starRules:'星级规则配置'
 };
 const CAT_LABEL = { exam:'考培类', project:'项目类', subject:'学科类' };
-/* V7：优惠码仅面向 NEC / BPA / SIC 三个竞赛 */
-const COUPON_COMPS = ['NEC','BPA','SIC'];
 
 /* 通用线性图标（ClassIn 风格：规整、简洁，非手绘） */
 const ICON={
@@ -857,13 +855,6 @@ function load(){
       s.consumeSeeded=true;
     }
   });
-  /* V5.2 优惠码：老数据补齐示例码池；V7 仅保留 NEC / BPA / SIC 三个竞赛，三竞赛不齐则重置为示例码池 */
-  if(!Array.isArray(data.coupons)) data.coupons=seedCoupons(data);
-  else{
-    const kept=(data.coupons||[]).filter(c=>COUPON_COMPS.includes(c.program));
-    const hasAll=COUPON_COMPS.every(p=>kept.some(c=>c.program===p));
-    data.coupons=hasAll?kept:seedCoupons(data);
-  }
   /* V9：老数据只有 3 类跟进任务，按 9 类新口径重建，保留已完成的标记 */
   if(data.followUps==null) data.followUps=makeFollowUps(data);
   else{
@@ -903,8 +894,6 @@ function load(){
     data.commTypeMemory=[...new Set([...preset,...hist])];
   }
   data.calV25Migrated=true;   // V25 课表错峰迁移只跑一次
-  /* V26d：优惠码老状态迁移为流程状态 */
-  (data.coupons||[]).forEach(c=>{c.status=cpNormStatus(c);});
   /* V26c：老数据补档案核销记录（本月已完成课表课次），一次迁移；课消统计改以档案记录为准 */
   if(!data.consumeV26Migrated){
     (data.students||[]).forEach(s=>{
@@ -1094,24 +1083,81 @@ function exportManagerRoster(mgr){
 
 /* ---------- V5.1 课时统计：班课去重 + 导师/学管/竞赛口径 + 导出 ---------- */
 let hoursDim='mentor', hoursComp='all', hoursQ='';
-/* V26e：课时统计时间维度 —— month(指定月) / year(指定年) / custom(日期区间) */
-let hoursRange='month', hoursMonth='', hoursYear='', hoursFrom='', hoursTo='';
+/* 课时统计时间筛选：日历选起止日期，默认本月 */
+let hoursFrom='', hoursTo='';
 function hoursRangeInit(){
-  const d=new Date();
-  hoursMonth=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
-  hoursYear=String(d.getFullYear());
-  hoursFrom=isoOffset(-30); hoursTo=today();
+  const d=new Date(), y=d.getFullYear(), m=d.getMonth()+1;
+  const last=new Date(y,m,0).getDate();
+  hoursFrom=`${y}-${String(m).padStart(2,'0')}-01`;
+  hoursTo=`${y}-${String(m).padStart(2,'0')}-${String(last).padStart(2,'0')}`;
 }
 function hoursInRange(date){
   const d=String(date||'').slice(0,10); if(!d)return false;
-  if(hoursRange==='year')return d.slice(0,4)===hoursYear;
-  if(hoursRange==='custom')return (!hoursFrom||d>=hoursFrom)&&(!hoursTo||d<=hoursTo);
-  return d.slice(0,7)===hoursMonth;  // month
+  return (!hoursFrom||d>=hoursFrom)&&(!hoursTo||d<=hoursTo);
 }
 function hoursRangeLabel(){
-  if(hoursRange==='year')return `${hoursYear} 年`;
-  if(hoursRange==='custom')return `${hoursFrom||'不限'} ~ ${hoursTo||'不限'}`;
-  const [y,m]=String(hoursMonth).split('-'); return `${y} 年 ${Number(m)} 月`;
+  return `${hoursFrom||'不限'} ~ ${hoursTo||'不限'}`;
+}
+/* ClassIn 风格日期范围选择器 —— 双月日历点选起止 */
+let hrsPickerMonth='';          // 面板当前显示的月份 YYYY-MM（左月）
+let hrsPickingStart=true;       // 下一次点击是选起始(true)/结束(false)
+let hrsDraftFrom='', hrsDraftTo='';
+function hrsPickerOpen(){
+  hrsDraftFrom=hoursFrom; hrsDraftTo=hoursTo;
+  hrsPickingStart=true;
+  hrsPickerMonth=hoursFrom?hoursFrom.slice(0,7):`${new Date().getFullYear()}-${String(new Date().getMonth()+1).padStart(2,'0')}`;
+  hrsPickerRender();
+  const pop=$('#hoursPicker'); if(pop)pop.style.display='block';
+}
+function hrsPickerClose(){ const pop=$('#hoursPicker'); if(pop)pop.style.display='none'; }
+function hrsMonthShift(delta){
+  const [y,m]=hrsPickerMonth.split('-').map(Number);
+  const d=new Date(y,m-1+delta,1);
+  hrsPickerMonth=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+  hrsPickerRender();
+}
+function hrsPickerRender(){
+  const pop=$('#hoursPicker'); if(!pop)return;
+  const [y,m]=hrsPickerMonth.split('-').map(Number);
+  const monthLabel=d=>`${d.getFullYear()} 年 ${d.getMonth()+1} 月`;
+  const buildMonth=(yy,mm)=>{
+    const first=new Date(yy,mm-1,1), days=new Date(yy,mm,0).getDate(), start=first.getDay();
+    let cells='';
+    for(let i=0;i<start;i++)cells+='<span class="hrs-cal-cell blank"></span>';
+    const todayStr=today();
+    for(let day=1;day<=days;day++){
+      const ds=`${yy}-${String(mm).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+      let cls='hrs-cal-cell';
+      if(ds===todayStr)cls+=' today';
+      if(hrsDraftFrom&&hrsDraftTo&&ds>=hrsDraftFrom&&ds<=hrsDraftTo)cls+=' in-range';
+      if(ds===hrsDraftFrom||ds===hrsDraftTo)cls+=' sel';
+      cells+=`<span class="${cls}" data-hrs-day="${ds}">${day}</span>`;
+    }
+    return `<div class="hrs-cal-month"><div class="hrs-cal-title">${monthLabel(new Date(yy,mm-1,1))}</div><div class="hrs-cal-week"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div><div class="hrs-cal-grid">${cells}</div></div>`;
+  };
+  const d2=new Date(y,m,1);   // 下一月
+  const quick=[['本月',()=>hoursRangeInit()],['近7天',()=>{hoursFrom=isoOffset(-6);hoursTo=today();}],['近30天',()=>{hoursFrom=isoOffset(-29);hoursTo=today();}],['清空',()=>{hoursFrom='';hoursTo='';}]];
+  pop.innerHTML=`
+    <div class="hrs-cal-top"><button class="hrs-cal-nav" data-hrs-nav="-1" title="上个月">‹</button><button class="hrs-cal-nav" data-hrs-nav="1" title="下个月">›</button></div>
+    <div class="hrs-cal-months">${buildMonth(y,m)}${buildMonth(d2.getFullYear(),d2.getMonth()+1)}</div>
+    <div class="hrs-cal-quick">${quick.map(([label],i)=>`<button data-hrs-quick="${i}">${label}</button>`).join('')}</div>
+    <div class="hrs-cal-foot"><span>已选：${hrsDraftFrom||'—'} ~ ${hrsDraftTo||'—'}</span><button class="btn btn-primary btn-sm" data-hrs-done>确定</button></div>`;
+  // 绑定快捷按钮回调（闭包保存）
+  pop._quickFns=quick.map(x=>x[1]);
+}
+function hrsPickDay(ds){
+  if(hrsPickingStart){hrsDraftFrom=ds;hrsDraftTo='';hrsPickingStart=false;}
+  else{
+    if(ds<hrsDraftFrom){hrsDraftTo=hrsDraftFrom;hrsDraftFrom=ds;}
+    else hrsDraftTo=ds;
+    hrsPickingStart=true;
+  }
+  hrsPickerRender();
+}
+function hrsApplyDraft(){
+  hoursFrom=hrsDraftFrom; hoursTo=hrsDraftTo;
+  hoursTo=hrsDraftTo||hrsDraftFrom;   // 只选一天时起止同日
+  hrsPickerClose(); refreshHoursPanel();
 }
 /* 课次实例：同一「班级 + 上课日期 + 时段」视为同一堂课，班课只计一次课时 */
 /* V26c：课消以「学生档案 → 课消明细」的核销记录(s.consume)为唯一数据源。
@@ -1201,10 +1247,13 @@ function renderHoursPanel(){
     <div class="hrs-toolbar">
       <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="hoursQ" value="${saEsc(hoursQ)}" placeholder="搜索导师 / 竞赛 / 学管"></div>
       <div class="hrs-actions">
-        <div class="seg mini" id="hoursRange"><button data-hrange="month" class="${hoursRange==='month'?'active':''}">按月</button><button data-hrange="year" class="${hoursRange==='year'?'active':''}">按年</button><button data-hrange="custom" class="${hoursRange==='custom'?'active':''}">日期区间</button></div>
-        ${hoursRange==='month'?`<input type="month" id="hoursMonth" class="hrs-date" value="${saEsc(hoursMonth)}" title="选择月份">`:''}
-        ${hoursRange==='year'?`<input type="number" id="hoursYear" class="hrs-date" min="2020" max="2099" value="${saEsc(hoursYear)}" title="选择年份" style="width:90px">`:''}
-        ${hoursRange==='custom'?`<input type="date" id="hoursFrom" class="hrs-date" value="${saEsc(hoursFrom)}" title="开始日期"> ~ <input type="date" id="hoursTo" class="hrs-date" value="${saEsc(hoursTo)}" title="结束日期">`:''}
+        <div class="hrs-picker-wrap">
+          <button class="hrs-range-btn" id="btnHoursRange" title="点击选择起止日期">
+            <svg viewBox="0 0 24 24" width="15" height="15"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+            <span>${saEsc(hoursRangeLabel())}</span>
+          </button>
+          <div class="hrs-picker-pop" id="hoursPicker" style="display:none"></div>
+        </div>
         <div class="seg mini" id="hoursDim"><button data-hdim="mentor" class="${hoursDim==='mentor'?'active':''}">按导师</button><button data-hdim="manager" class="${hoursDim==='manager'?'active':''}">按学管</button></div>
         <select id="hoursCompFilter" class="export-task-sel" title="按竞赛筛选"><option value="all">全部竞赛</option>${comps.map(c=>`<option value="${saEsc(c)}" ${hoursComp===c?'selected':''}>${saEsc(c)}</option>`).join('')}</select>
         <button class="btn btn-ghost btn-sm" id="btnExportHoursAll">导出全部课时</button>
@@ -1243,7 +1292,7 @@ function exportHours(scope){
   lines.push(['竞赛名称','上课时间','课时','出勤学生数','课节名称','导师','班级'].map(esc).join(','));
   list.forEach(o=>lines.push([o.program,o.date+' '+o.time,o.lessons,o.students.size,o.lesson,o.teacher,o.className].map(esc).join(',')));
   lines.push(['总共','',list.reduce((a,o)=>a+o.lessons,0),allStu.size,'','',''].map(esc).join(','));
-  downloadBlob('\uFEFF'+lines.join('\r\n'),`课时统计_${hoursRangeLabel().replace(/[\s~年月的]/g,'')}_${scope==='all'?'全部':hoursDim==='mentor'?'按导师':'按学管'}_${today()}.csv`,'text/csv;charset=utf-8');
+  downloadBlob('\uFEFF'+lines.join('\r\n'),`课时统计_${hoursFrom||'不限'}至${hoursTo||'不限'}_${scope==='all'?'全部':hoursDim==='mentor'?'按导师':'按学管'}_${today()}.csv`,'text/csv;charset=utf-8');
   toast(`已导出 ${list.length} 堂课、${list.reduce((a,o)=>a+o.lessons,0)} 课时`);
 }
 /* ---------- V5.2：课时统计独立板块（由总览看板迁出，统计逻辑保持不变） ---------- */
@@ -1741,307 +1790,6 @@ function renderInternal(view){
     ${renderIMPerfSection()}`;
 }
 
-/* ---------- V5.2：优惠码管理 —— 赛季采购 · 表格导入 · 使用登记 ---------- */
-let cpQ='', cpComp='all', cpStatus='all', cpShotData='', cpShotName='', cpPaid=false;
-/* V26d：优惠码流程角色 —— 助理导入/核销到款/结算财务，学管仅使用登记（收款到助理码） */
-let cpRole='manager';   // 'manager'=学管, 'assistant'=助理
-const CP_STATUS={unused:'未使用',pending:'待核销',paid:'已到款',settled:'已结算'};
-const CP_STATUS_ORDER=['未使用','待核销','已到款','已结算'];
-function cpNormStatus(c){
-  const st=c.status;
-  if(st==='已结算')return '已结算';
-  if(st==='已到款'||st==='已使用')return '已到款';   // 老数据「已使用」视作已到款
-  if(st==='待到账'||st==='待核销')return '待核销';
-  return '未使用';
-}
-function cpStatusTag(st){
-  const tone=st==='已结算'?'green':st==='已到款'?'green':st==='待核销'?'amber':'soft';
-  return `<span class="tag ${tone}">${saEsc(st)}</span>`;
-}
-function seedCoupons(data){
-  /* V7：优惠码仅面向 NEC / BPA / SIC 三个竞赛 */
-  const out=[];
-  COUPON_COMPS.forEach((p,pi)=>{
-    for(let i=0;i<3;i++){
-      const used=(pi*3+i)%4===0;
-      out.push({id:'CP-'+String(out.length+1).padStart(3,'0'),program:p,
-        code:p+'-2026-'+String(i+1).padStart(2,'0'),season:'2026 赛季',
-        usedBy:used?['张同学','李同学','王同学','陈同学'][(pi+i)%4]:'',
-        payShot:used?'local://收款截图.png':'',payShotName:used?'收款截图.png':'',
-        payTime:used?monthDate(4+(pi+i)%18)+' 14:30':'',note:'',status:used?'已到款':'未使用'});
-    }
-  });
-  return out;
-}
-function couponList(){
-  const q=cpQ.trim().toLowerCase();
-  return (state.coupons||[]).filter(c=>{
-    const hay=(String(c.code||'')+' '+String(c.program||'')+' '+String(c.usedBy||'')+' '+String(c.note||'')).toLowerCase();
-    return (!q||hay.includes(q))&&(cpComp==='all'||c.program===cpComp)&&(cpStatus==='all'||cpNormStatus(c)===cpStatus);
-  });
-}
-function couponShot(c){
-  if(!c.payShot)return '<span class="tag soft">未上传</span>';
-  if(/^data:image\//.test(c.payShot))return `<a class="cp-link" href="${saEsc(c.payShot)}" target="_blank" rel="noopener">查看截图</a>`;
-  return `<span class="tag green" title="${saEsc(c.payShotName||'已上传')}">${saEsc(c.payShotName||'已上传')}</span>`;
-}
-function renderCouponSummary(){
-  /* V7：固定按 NEC / BPA / SIC 三个竞赛汇总 */
-  return COUPON_COMPS.map(p=>{
-    const list=(state.coupons||[]).filter(c=>c.program===p);
-    const used=list.filter(c=>cpNormStatus(c)!=='未使用').length;
-    return `<div class="cp-chip"><b>${saEsc(p)}</b><span>${list.length} 个码 · 已用 ${used}</span></div>`;
-  }).join('');
-}
-function renderCouponTable(){
-  const list=couponList();
-  const rows=list.map(c=>`<tr>
-    <td><span class="tag blue">${saEsc(c.program)}</span></td>
-    <td><b class="cp-code">${saEsc(c.code)}</b></td>
-    <td>${saEsc(c.season||'—')}</td>
-    <td>${c.usedBy?saEsc(c.usedBy):'<span class="cp-dim">—</span>'}</td>
-    <td>${couponShot(c)}</td>
-    <td>${c.payTime?saEsc(c.payTime):'<span class="cp-dim">—</span>'}</td>
-    <td>${cpStatusTag(cpNormStatus(c))}</td>
-    <td class="cp-note" title="${saEsc(c.note||'')}">${saEsc(c.note||'—')}</td>
-    <td class="cp-ops">${cpRole==='manager'
-      ? `<button class="btn btn-primary btn-sm" data-cp-use="${saEsc(c.id)}">${cpNormStatus(c)==='未使用'?'登记使用':'查看登记'}</button>`
-      : (cpNormStatus(c)==='待核销'
-          ? `<button class="btn btn-primary btn-sm" data-cp-verify="${saEsc(c.id)}">核销到款</button>`
-          : cpNormStatus(c)==='已到款'
-            ? `<button class="btn btn-primary btn-sm" data-cp-settle="${saEsc(c.id)}">结算财务</button>`
-            : `<button class="btn btn-ghost btn-sm" data-cp-edit="${saEsc(c.id)}">${cpNormStatus(c)==='已结算'?'查看':'编辑'}</button>`)}
-    </td></tr>`).join('');
-  return `<div class="cp-table-wrap"><table class="tbl cp-tbl"><thead><tr>
-    <th>竞赛名称</th><th>优惠码</th><th>赛季</th><th>使用人</th><th>收款截图</th><th>转账时间</th><th>状态</th><th>备注</th><th>操作</th>
-  </tr></thead><tbody>${rows||'<tr><td colspan="9" class="hrs-empty">当前筛选下暂无优惠码</td></tr>'}</tbody></table></div>
-  <div class="list-foot"><span>显示 ${list.length} / ${(state.coupons||[]).length} 个优惠码</span></div>`;
-}
-function refreshCouponTable(){ const w=$('#cpTableWrap'); if(w)w.innerHTML=renderCouponTable(); }
-function renderCoupons(){
-  const all=state.coupons||[], progs=COUPON_COMPS;
-  if(cpComp!=='all'&&!progs.includes(cpComp))cpComp='all';
-  const cnt=st=>all.filter(c=>cpNormStatus(c)===st).length;
-  const isAssist=cpRole==='assistant';
-  return `
-  <div class="page-head"><div class="page-title">优惠码管理</div></div>
-  <div class="cp-flow-card card">
-    <div class="cp-flow-head"><span class="cp-flow-title">协作流程</span>
-      <div class="seg mini" id="cpRoleSwitch"><button data-cprole="manager" class="${!isAssist?'active':''}">学管视图</button><button data-cprole="assistant" class="${isAssist?'active':''}">助理视图</button></div>
-    </div>
-    <div class="cp-flow-steps">
-      <div class="cp-step"><b>① 助理导入</b><span>表格批量导入码池</span></div><i>→</i>
-      <div class="cp-step"><b>② 学管登记</b><span>填使用人 + 转账到助理收款码 + 上传截图</span></div><i>→</i>
-      <div class="cp-step"><b>③ 助理核销</b><span>确认收款到账</span></div><i>→</i>
-      <div class="cp-step"><b>④ 助理结算</b><span>截止后转财务 + 传凭证 + 系统核销</span></div>
-    </div>
-    <div class="cp-flow-note">当前身份：<b>${isAssist?'助理':'学管'}</b> · ${isAssist?'你可导入码池、核销到款、结算财务；使用登记由学管完成。':'你只能登记使用与上传转账截图；到款确认与结算由助理完成。'}</div>
-  </div>
-  <div class="grid g4 mb16 cp-kpis">
-    <div class="card cp-kpi"><span>优惠码总数</span><b>${all.length}</b></div>
-    <div class="card cp-kpi"><span>待核销</span><b class="cp-amber">${cnt('待核销')}</b></div>
-    <div class="card cp-kpi"><span>已到款</span><b class="cp-green">${cnt('已到款')}</b></div>
-    <div class="card cp-kpi"><span>已结算</span><b class="cp-green">${cnt('已结算')}</b></div>
-  </div>
-  <div class="card cp-card">
-    <div class="sec-head"><div class="sec-title">码池明细 <span class="hint">按竞赛 / 状态筛选</span></div>
-      <span class="cp-actions">
-        ${isAssist?`<button class="btn btn-ghost btn-sm" id="btnCpImport">表格导入</button><button class="btn btn-ghost btn-sm" id="btnCpAdd">新增优惠码</button>`:''}
-        <button class="btn btn-primary btn-sm" id="btnCpExport">导出 CSV</button>
-      </span></div>
-    <div class="filterbar cp-filterbar">
-      <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="cpSearch" value="${cpQ.replace(/"/g,'&quot;')}" placeholder="搜索优惠码 / 竞赛 / 使用人"></div>
-      <select id="cpCompFilter" class="export-task-sel" title="按竞赛筛选"><option value="all">全部竞赛</option>${progs.map(p=>`<option value="${saEsc(p)}" ${cpComp===p?'selected':''}>${saEsc(p)}</option>`).join('')}</select>
-      <div class="seg" id="cpStatusFilter"><button data-cps="all" class="${cpStatus==='all'?'active':''}">全部</button>${CP_STATUS_ORDER.map(st=>`<button data-cps="${st}" class="${cpStatus===st?'active':''}">${st}</button>`).join('')}</div>
-    </div>
-    <div class="cp-summary">${renderCouponSummary()}</div>
-    <div id="cpTableWrap">${renderCouponTable()}</div>
-  </div>`;
-}
-function importCoupons(raw){
-  const lines=String(raw||'').split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
-  const exist=new Set((state.coupons||[]).map(c=>String(c.program)+'||'+String(c.code)));
-  let added=0,skipped=0;
-  const clean=v=>String(v||'').trim().replace(/^["']|["']$/g,'');
-  lines.forEach((line,i)=>{
-    const cells=line.includes('\t')?line.split('\t'):line.split(',');
-    const prog=clean(cells[0]),code=clean(cells[1]);
-    if(i===0&&(/竞赛|优惠码|program|code/i.test(prog)||/优惠码|code/i.test(code)))return;
-    if(!prog||!code)return;
-    if(!COUPON_COMPS.includes(prog)){skipped++;return;} /* V7：仅 NEC / BPA / SIC */
-    const key=prog+'||'+code;
-    if(exist.has(key)){skipped++;return;}
-    exist.add(key);
-    state.coupons.push({id:'CP-'+Date.now().toString(36)+'-'+added,program:prog,code,
-      season:clean(cells[2])||'2026 赛季',note:clean(cells[3]),
-      usedBy:'',payShot:'',payShotName:'',payTime:'',status:'未使用'});
-    added++;
-  });
-  if(added)save();
-  return {added,skipped};
-}
-function openCouponImport(){
-  cpShotData='';cpShotName='';
-  openModal('表格导入优惠码',
-    `<div class="cp-form">
-      <div class="cp-tip">支持从 Excel 直接复制粘贴（列以 Tab 分隔）或上传 CSV 文件。列顺序：<b>竞赛名称、优惠码、赛季（可选）、备注（可选）</b>；首行如为表头会自动跳过。<b>竞赛仅支持 NEC / BPA / SIC</b>，其他竞赛行会自动跳过。</div>
-      <label class="sa-form-row full sa-upload"><span>选择 CSV / TXT 文件</span><input type="file" id="cpImportFile" accept=".csv,.txt,.tsv"><small>选择后内容会自动填入下方文本框，可先检查再确认导入</small></label>
-      <label class="sa-form-row full"><span>表格内容</span><textarea id="cpImportText" rows="8" placeholder="NEC&#9;NEC-2026-01&#9;2026 赛季&#9;官网采购&#10;BPA&#9;BPA-2026-02&#9;2026 赛季"></textarea></label>
-      <div class="cp-tip small">同一竞赛下相同优惠码会自动跳过，不会重复导入。</div>
-    </div>`,
-    [{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'确认导入',cls:'btn-primary',fn:()=>{
-      const res=importCoupons($('#cpImportText')?.value||'');
-      if(!res.added){toast('没有可导入的新优惠码');return;}
-      closeModal();navigate('coupons');toast(`已导入 ${res.added} 个优惠码，跳过重复 ${res.skipped} 个`);
-    }}],{wide:true});
-}
-function openCouponEditor(id){
-  const c=id?(state.coupons||[]).find(x=>x.id===id):null;
-  const cur=COUPON_COMPS.includes(c?.program)?c.program:COUPON_COMPS[0];
-  openModal(c?'编辑优惠码':'新增优惠码',
-    `<div class="sa-form">
-      <label class="sa-form-row"><span>竞赛名称 *</span><select id="cpFProgram">${COUPON_COMPS.map(p=>`<option value="${saEsc(p)}" ${p===cur?'selected':''}>${saEsc(p)}</option>`).join('')}</select></label>
-      <label class="sa-form-row"><span>优惠码 *</span><input id="cpFCode" value="${saEsc(c?.code||'')}" placeholder="如 NEC-2026-01"></label>
-      <label class="sa-form-row"><span>赛季</span><input id="cpFSeason" value="${saEsc(c?.season||'2026 赛季')}"></label>
-      <label class="sa-form-row"><span>备注</span><input id="cpFNote" value="${saEsc(c?.note||'')}"></label>
-      <div class="note-box sa-form-row full">优惠码仅适用于 <b>NEC / BPA / SIC</b> 三个竞赛。</div>
-    </div>`,
-    [{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'保存',cls:'btn-primary',fn:()=>{
-      const program=$('#cpFProgram').value.trim(),code=$('#cpFCode').value.trim();
-      if(!COUPON_COMPS.includes(program)){toast('竞赛仅支持 NEC / BPA / SIC');return;}
-      if(!code){toast('请填写优惠码');return;}
-      const o=c||{id:'CP-'+Date.now().toString(36),usedBy:'',payShot:'',payShotName:'',payTime:'',status:'未使用'};
-      o.program=program;o.code=code;o.season=$('#cpFSeason').value.trim();o.note=$('#cpFNote').value.trim();
-      if(!c)state.coupons.push(o);
-      save();closeModal();navigate('coupons');toast('优惠码已保存');
-    }}],{wide:true});
-}
-/* 收款截图：文件选择 / 拖拽 / 粘贴共用的处理 */
-function acceptCouponShot(f){
-  if(!f||!/^image\//.test(f.type||'')){toast('请上传图片（JPG / PNG）');return;}
-  cpShotName=f.name||('粘贴截图_'+Date.now()+'.png');
-  cpShotData='local://'+cpShotName;
-  const hint=$('#cpShotHint'); if(hint)hint.textContent='已添加：'+cpShotName+'（'+Math.round((f.size||0)/1024)+' KB）';
-  const prev=$('#cpShotPreview'); if(prev)prev.innerHTML=`<span class="cp-shot-ok">✓ 截图已就绪：${saEsc(cpShotName)}</span>`;
-  if(f.size<=200*1024&&window.FileReader){
-    const rd=new FileReader();rd.onload=()=>{cpShotData=String(rd.result||'');};rd.readAsDataURL(f);
-  }
-}
-function openCouponUse(id){
-  const c=(state.coupons||[]).find(x=>x.id===id); if(!c)return;
-  cpShotData='';cpShotName='';cpPaid=c.paid===true;
-  const names=[...new Set((state.students||[]).map(s=>s.name))];
-  openModal('使用登记 · '+c.code,
-    `<div class="cp-form">
-      <div class="cp-tip"><b>${saEsc(c.program)}</b> · ${saEsc(c.code)} · ${saEsc(c.season||'')} · 当前状态 ${saEsc(c.status||'未使用')}</div>
-      <label class="sa-form-row"><span>使用人 *</span><input id="cpFUsedBy" list="cpNameList" value="${saEsc(c.usedBy||'')}" placeholder="填写使用人姓名"><datalist id="cpNameList">${names.map(n=>`<option value="${saEsc(n)}">`).join('')}</datalist></label>
-      <label class="sa-form-row"><span>转账时间 *</span><input type="datetime-local" id="cpFPayTime" value="${c.payTime?String(c.payTime).replace(' ','T').slice(0,16):''}"></label>
-      <div class="sa-form-row full"><span>上传收款截图</span>
-        <div class="cp-dropzone" id="cpDropzone">
-          <svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 16V4M7 9l5-5 5 5M4 20h16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <div>拖拽图片到此处，或 <label class="cp-filelabel">点击选择<input type="file" id="cpShotFile" accept="image/*"></label></div>
-          <small>也可直接 Ctrl+V 粘贴截图；≤200KB 存本地可点击查看</small>
-        </div>
-        <div id="cpShotPreview" class="cp-shot-preview">${c.payShot?`<span class="cp-shot-ok">✓ 当前已有：${saEsc(c.payShotName||'收款截图')}</span>`:''}</div>
-        <small id="cpShotHint">支持 JPG / PNG 拖拽、粘贴或选择上传</small>
-      </div>
-      <label class="sa-form-row full"><span>备注（转账说明）</span><textarea id="cpFUseNote" rows="2">${saEsc(c.note||'')}</textarea></label>
-      <div class="cp-tip small">收款统一转入<b>助理收款码</b>。提交后状态为「待核销」，由助理确认到账；到款确认不在使用登记里操作。</div>
-    </div>`,
-    [{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'保存登记',cls:'btn-primary',fn:()=>{
-      const usedBy=$('#cpFUsedBy').value.trim(),payTime=$('#cpFPayTime').value.replace('T',' ');
-      if(!usedBy){toast('请填写使用人');return;}
-      if(!payTime){toast('请填写转账时间');return;}
-      if(!cpShotData&&!c.payShot){toast('请上传转账到助理收款码的截图');return;}
-      c.usedBy=usedBy;c.payTime=payTime;c.note=$('#cpFUseNote').value.trim();
-      if(cpShotData){c.payShot=cpShotData;c.payShotName=cpShotName;}
-      c.status='待核销';c.paid=false;
-      cpShotData='';cpShotName='';
-      save();closeModal();navigate('coupons');toast('登记已提交，等待助理核销到账');
-    }}],{wide:true});
-  /* 拖拽 + 粘贴 */
-  const dz=$('#cpDropzone');
-  if(dz){
-    ['dragenter','dragover'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('drag');}));
-    ['dragleave','drop'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove('drag');}));
-    dz.addEventListener('drop',e=>{const f=e.dataTransfer?.files?.[0];if(f)acceptCouponShot(f);});
-  }
-  const onPaste=e=>{const item=[...(e.clipboardData?.items||[])].find(x=>/^image\//.test(x.type));if(item){const f=item.getAsFile();if(f){e.preventDefault();acceptCouponShot(f);}}};
-  document.addEventListener('paste',onPaste,{once:false});
-  $('#modalClose').addEventListener('click',()=>document.removeEventListener('paste',onPaste),{once:true});
-}
-/* 助理：核销到款（确认收到学管转入助理收款码的款项） */
-function openCouponVerify(id){
-  const c=(state.coupons||[]).find(x=>x.id===id); if(!c)return;
-  openModal('核销到款 · '+c.code,
-    `<div class="cp-form">
-      <div class="cp-tip"><b>${saEsc(c.program)}</b> · ${saEsc(c.code)} · 使用人 ${saEsc(c.usedBy||'—')}</div>
-      <div class="cp-tip">学管转账时间：<b>${saEsc(c.payTime||'—')}</b> · 请核对助理收款码是否到账，确认后状态变为「已到款」。</div>
-      <div class="cp-shot-preview">${c.payShot?(String(c.payShot).startsWith('data:image/')?`<a class="cp-link" href="${saEsc(c.payShot)}" target="_blank" rel="noopener">查看转账截图</a>`:`<span class="cp-shot-ok">✓ ${saEsc(c.payShotName||'转账截图')}</span>`):'<span class="tag soft">未上传截图</span>'}</div>
-    </div>`,
-    [{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'确认到账',cls:'btn-primary',fn:()=>{
-      c.status='已到款';c.paid=true;c.verifyAt=today();
-      save();closeModal();navigate('coupons');toast('已核销到账');
-    }}],{wide:false});
-}
-/* 助理：结算财务（报名截止后转账给财务 + 上传凭证 + 系统核销） */
-function openCouponSettle(id){
-  const c=(state.coupons||[]).find(x=>x.id===id); if(!c)return;
-  cpShotData='';cpShotName='';
-  openModal('结算财务 · '+c.code,
-    `<div class="cp-form">
-      <div class="cp-tip"><b>${saEsc(c.program)}</b> · ${saEsc(c.code)} · 使用人 ${saEsc(c.usedBy||'—')} · 已到款</div>
-      <label class="sa-form-row"><span>转账财务日期 *</span><input type="date" id="cpSettleDate" value="${today()}"></label>
-      <div class="sa-form-row full"><span>转账凭证截图 *</span>
-        <div class="cp-dropzone" id="cpSettleDrop">
-          <svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 16V4M7 9l5-5 5 5M4 20h16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <div>拖拽凭证到此处，或 <label class="cp-filelabel">点击选择<input type="file" id="cpSettleFile" accept="image/*"></label></div>
-          <small>Ctrl+V 也可粘贴；≤200KB 存本地可查看</small>
-        </div>
-        <div id="cpSettlePrev" class="cp-shot-preview">${c.settleShot?`<span class="cp-shot-ok">✓ 当前已有：${saEsc(c.settleShotName||'结算凭证')}</span>`:''}</div>
-      </div>
-      <label class="sa-form-row full"><span>备注</span><textarea id="cpSettleNote" rows="2">${saEsc(c.settleNote||'')}</textarea></label>
-    </div>`,
-    [{t:'取消',cls:'btn-ghost',fn:closeModal},{t:'确认结算',cls:'btn-primary',fn:()=>{
-      const dt=$('#cpSettleDate').value; if(!dt){toast('请填写转账日期');return;}
-      if(!cpShotData&&!c.settleShot){toast('请上传转账财务的凭证截图');return;}
-      c.settleDate=dt;c.settleNote=$('#cpSettleNote').value.trim();
-      if(cpShotData){c.settleShot=cpShotData;c.settleShotName=cpShotName;}
-      c.status='已结算';
-      cpShotData='';cpShotName='';
-      save();closeModal();navigate('coupons');toast('已结算并系统核销');
-    }}],{wide:true});
-  const dz=$('#cpSettleDrop');
-  if(dz){
-    ['dragenter','dragover'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('drag');}));
-    ['dragleave','drop'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove('drag');}));
-    dz.addEventListener('drop',e=>{const f=e.dataTransfer?.files?.[0];if(f)settleShot(f);});
-  }
-  const onPaste=e=>{const it=[...(e.clipboardData?.items||[])].find(x=>/^image\//.test(x.type));if(it){const f=it.getAsFile();if(f){e.preventDefault();settleShot(f);}}};
-  document.addEventListener('paste',onPaste);
-  $('#modalClose').addEventListener('click',()=>document.removeEventListener('paste',onPaste),{once:true});
-}
-function settleShot(f){
-  if(!f||!/^image\//.test(f.type||'')){toast('请上传图片凭证');return;}
-  cpShotName=f.name||('结算凭证_'+Date.now()+'.png');
-  cpShotData='local://'+cpShotName;
-  const prev=$('#cpSettlePrev'); if(prev)prev.innerHTML=`<span class="cp-shot-ok">✓ 凭证已就绪：${saEsc(cpShotName)}</span>`;
-  if(f.size<=200*1024&&window.FileReader){const rd=new FileReader();rd.onload=()=>{cpShotData=String(rd.result||'');};rd.readAsDataURL(f);}
-}
-function delCoupon(id){
-  const c=(state.coupons||[]).find(x=>x.id===id); if(!c)return;
-  openModal('确认删除','<div class="sa-confirm">确定删除优惠码「'+saEsc(c.code)+'」吗？删除后不可恢复。</div>',[
-    {t:'取消',cls:'btn-ghost',fn:closeModal},
-    {t:'确认删除',cls:'btn-primary',fn:()=>{state.coupons=state.coupons.filter(x=>x.id!==id);save();closeModal();navigate('coupons');toast('已删除');}}
-  ]);
-}
-function exportCoupons(){
-  const list=couponList(),esc=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
-  const head=['竞赛名称','优惠码','赛季','使用人','转账时间','收款截图','状态','核销日期','结算日期','结算凭证','备注'];
-  const csv='\uFEFF'+[head,...list.map(c=>[c.program,c.code,c.season,c.usedBy,c.payTime,c.payShotName||(c.payShot?'已上传':''),cpNormStatus(c),c.verifyAt||'',c.settleDate||'',c.settleShotName||'',c.note].map(esc))].map(r=>r.join(',')).join('\r\n');
-  downloadBlob(csv,`优惠码使用明细_${today()}.csv`,'text/csv;charset=utf-8');
-  toast(`已导出 ${list.length} 条优惠码记录`);
-}
 /* ============ V23 总览：近期赛事节点 ============
    V24：唯一数据源就是「赛事与任务 → 赛事解读」里配置的 competitions[].nodes，
    与赛事解读页的节点时间线完全同源（增删改节点会立即同步到总览）。
@@ -3469,14 +3217,13 @@ const QA_INTENTS=[
   {k:['课时','课消','统计','导出'],page:'hours',label:'课时统计',a:'「课时统计」按竞赛汇总本月课消，逐课节明细可导出 CSV。'},
   {k:['报告','周报','月报','家长','导出报告'],page:'reports',label:'报告中心',a:'「报告中心」选择学生与报告类型即可生成周报/月报，支持打印与导出。'},
   {k:['质检','逾期','超时','绩效','排名','内部'],page:'internal',label:'内部管理',a:'「内部管理」含学管服务数据、任务质检与课消排名，支持导出明细。'},
-  {k:['优惠码','收款','到款','码'],page:'coupons',label:'优惠码管理',a:'「优惠码管理」支持批量导入、使用登记与收款截图上传到款确认。'},
   {k:['AI','话术','辅助','生成'],page:'ai',label:'AI 辅助输入',a:'「AI 辅助输入」可生成学情叙述、改进建议与家长话术初稿。'}
 ];
 function qaAnswer(q){
   const t=String(q||'').toLowerCase();
   const hit=QA_INTENTS.find(x=>x.k.some(k=>t.includes(String(k).toLowerCase())));
   return hit?{text:hit.a,page:hit.page,label:hit.label}
-            :{text:'我可以帮你找到这些功能：星级评级、学生档案、赛事任务、课表月历、课时统计、报告中心、内部管理、优惠码、AI 辅助。试试直接说功能名。',page:'',label:''};
+            :{text:'我可以帮你找到这些功能：星级评级、学生档案、赛事任务、课表月历、课时统计、报告中心、内部管理、AI 辅助。试试直接说功能名。',page:'',label:''};
 }
 function openGlobalQA(){
   openModal('问一问 · 系统功能导航',`<div class="gqa">
@@ -3936,7 +3683,7 @@ function navigate(page){
   $$('#nav .nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
   $('#pageTitle').textContent=PAGE_TITLES[page];
   const r={dashboard:renderDashboard,students:renderStudents,calendar:renderCalendar,rating:renderRating,reports:renderReports,
-    events:renderEvents,hours:renderHoursPage,coupons:renderCoupons,
+    events:renderEvents,hours:renderHoursPage,
     internal:()=>renderInternal('all'),qa:()=>renderInternal('qa'),performance:()=>renderInternal('performance'),
     ai:renderAI,integration:renderIntegration,rules:renderRules,starRules:renderStarRules};
   $('#content').innerHTML=(r[page]||renderDashboard)();
@@ -3987,17 +3734,6 @@ document.addEventListener('click',e=>{
   const icx=e.target.closest('#btnExportIMConsume'); if(icx){exportIMConsume();return;}
   const iqv=e.target.closest('[data-imqaview]'); if(iqv){openIMQADetail(iqv.dataset.imqaview);return;}
   const pfr=e.target.closest('[data-pfprog]'); if(pfr){openPerfRoster(pfr.dataset.pfprog,pfr.dataset.pfkind);return;}
-  /* V5.2 优惠码管理 */
-  const cpi=e.target.closest('#btnCpImport'); if(cpi){openCouponImport();return;}
-  const cpa=e.target.closest('#btnCpAdd'); if(cpa){openCouponEditor(null);return;}
-  const cpe=e.target.closest('#btnCpExport'); if(cpe){exportCoupons();return;}
-  const cpr=e.target.closest('[data-cprole]'); if(cpr){cpRole=cpr.dataset.cprole;cpStatus='all';navigate('coupons');return;}
-  const cpu=e.target.closest('[data-cp-use]'); if(cpu){openCouponUse(cpu.dataset.cpUse);return;}
-  const cpv=e.target.closest('[data-cp-verify]'); if(cpv){openCouponVerify(cpv.dataset.cpVerify);return;}
-  const cps=e.target.closest('[data-cp-settle]'); if(cps){openCouponSettle(cps.dataset.cpSettle);return;}
-  const cped=e.target.closest('[data-cp-edit]'); if(cped){openCouponEditor(cped.dataset.cpEdit);return;}
-  const cpd=e.target.closest('[data-cp-del]'); if(cpd){delCoupon(cpd.dataset.cpDel);return;}
-  const cpst=e.target.closest('#cpStatusFilter button'); if(cpst){$$('#cpStatusFilter button').forEach(b=>b.classList.toggle('active',b===cpst));cpStatus=cpst.dataset.cps;refreshCouponTable();return;}
   /* V5.2 课消：班课一键批量更新 + V8 点名模式 */
   const sab=e.target.closest('[data-sa-bulk]'); if(sab){rollOpenKey='';openBulkConsume();return;}
   const rtg=e.target.closest('[data-roll-toggle]'); if(rtg){toggleRollClass(rtg.dataset.rollToggle);return;}
@@ -4006,7 +3742,13 @@ document.addEventListener('click',e=>{
   const bmode=e.target.closest('[data-bulk-mode]'); if(bmode){bulkConsume(bmode.dataset.bulkKey,bmode.dataset.bulkMode);return;}
   const ball=e.target.closest('[data-bulk-all]'); if(ball){bulkConsumeAll(ball.dataset.bulkAll);return;}
   /* V7 课时统计：维度切换 / 双导出（全部 / 当前筛选） */
-  const hr=e.target.closest('[data-hrange]'); if(hr){hoursRange=hr.dataset.hrange;refreshHoursPanel();return;}
+  /* 课时统计：ClassIn 风格日期范围选择器 */
+  if(e.target.closest('#btnHoursRange')){e.stopPropagation();const pop=$('#hoursPicker');if(pop&&pop.style.display==='block')hrsPickerClose();else hrsPickerOpen();return;}
+  const hnav=e.target.closest('[data-hrs-nav]'); if(hnav){hrsMonthShift(+hnav.dataset.hrsNav);return;}
+  const hday=e.target.closest('[data-hrs-day]'); if(hday){hrsPickDay(hday.dataset.hrsDay);return;}
+  const hq=e.target.closest('[data-hrs-quick]'); if(hq){const pop=$('#hoursPicker');if(pop&&pop._quickFns){pop._quickFns[+hq.dataset.hrsQuick]();hrsDraftFrom=hoursFrom;hrsDraftTo=hoursTo;hrsPickingStart=true;hrsPickerRender();}return;}
+  if(e.target.closest('[data-hrs-done]')){hrsApplyDraft();return;}
+  if(!e.target.closest('.hrs-picker-pop')&&!e.target.closest('#btnHoursRange'))hrsPickerClose();
   const hd=e.target.closest('[data-hdim]'); if(hd){hoursDim=hd.dataset.hdim;refreshHoursPanel();return;}
   const heh=e.target.closest('#btnExportHours'); if(heh){exportHours('filtered');return;}
   const heha=e.target.closest('#btnExportHoursAll'); if(heha){exportHours('all');return;}
@@ -4138,7 +3880,6 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{
   const t=e.target;
   if(t.id==='qaSearch'){qaQ=t.value;refreshQADetail();return;}
-  if(t.id==='cpSearch'){cpQ=t.value;refreshCouponTable();return;}
   if(t.id==='hoursQ'){hoursQ=t.value;refreshHoursTables();return;}
   if(t.id==='dashSearch'){dashQ=t.value;refreshDash();return;}
   if(t.id==='remSearch'){remQ=t.value;refreshDash();return;}
@@ -4177,27 +3918,9 @@ document.addEventListener('change',e=>{
   const fi=e.target;
   if(fi.id==='hoursCompFilter'){hoursComp=fi.value;refreshHoursPanel();return;}
   /* V26e：课时时间维度输入（只刷表格，避免重建输入框导致焦点丢失） */
-  if(fi.id==='hoursMonth'){hoursMonth=fi.value||hoursMonth;refreshHoursTables();return;}
-  if(fi.id==='hoursYear'){hoursYear=fi.value||hoursYear;refreshHoursTables();return;}
-  if(fi.id==='hoursFrom'){hoursFrom=fi.value;refreshHoursTables();return;}
-  if(fi.id==='hoursTo'){hoursTo=fi.value;refreshHoursTables();return;}
   /* V6 内部管理：学管筛选 */
   if(fi.id==='qaMgrFilter'){qaMgr=fi.value;refreshQADetail();return;}
   if(fi.id==='perfMgrFilter'){perfMgr=fi.value;refreshPerfSection();return;}
-  /* V5.2 优惠码：表格文件导入 / 收款截图 / 竞赛筛选 */
-  if(fi.id==='cpCompFilter'){cpComp=fi.value;refreshCouponTable();return;}
-  if(fi.id==='cpImportFile'){
-    const f=fi.files&&fi.files[0]; if(!f)return;
-    if(window.FileReader){const rd=new FileReader();rd.onload=()=>{const ta=$('#cpImportText');if(ta)ta.value=String(rd.result||'');toast('已读取文件，请确认后点「确认导入」');};rd.readAsText(f,'UTF-8');}
-    return;
-  }
-  if(fi.id==='cpSettleFile'){
-    const f=fi.files&&fi.files[0]; if(f)settleShot(f); return;
-  }
-  if(fi.id==='cpShotFile'){
-    const f=fi.files&&fi.files[0]; if(f)acceptCouponShot(f);
-    return;
-  }
   if(fi.id!=='saUploadFile')return;
   const f=fi.files&&fi.files[0]; if(f)acceptSAFile(f);
 });
@@ -4536,8 +4259,8 @@ function openBulkConsume(){
     </div>`;
   };
   openModal('班课点名 · 一键更新课消',
-    `<div class="cp-form">
-      <div class="cp-tip">按「班级 + 上课日期 + 时段」自动聚合同一堂班课的所有学生。<b>点班级展开学生名单，逐个点名</b>——因为一个班可能有人出勤、有人迟到、有人没来；已核销的记录不会被覆盖。</div>
+    `<div class="cs-bulk-form">
+      <div class="cs-bulk-tip">按「班级 + 上课日期 + 时段」自动聚合同一堂班课的所有学生。<b>点班级展开学生名单，逐个点名</b>——因为一个班可能有人出勤、有人迟到、有人没来；已核销的记录不会被覆盖。</div>
       <div class="cs-bulk-top"><span>当前共 <b>${groups.length}</b> 堂班课 · <b>${total}</b> 人次待点名</span>
         <button class="btn btn-ghost btn-sm" data-bulk-all="present" ${total?'':'disabled'}>全部按「正常出勤」快速更新</button></div>
       <div class="roll-list">${groups.map(row).join('')||'<div class="cs-done-note">所有已完成课次均已核销，暂无待点名记录。</div>'}</div>
