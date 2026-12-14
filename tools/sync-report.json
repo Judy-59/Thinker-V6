@@ -1,0 +1,849 @@
+{
+  "meta": {
+    "generatedAt": "2026-12-10",
+    "season": "2026-27",
+    "source": "离线数据管道 tools/refresh-comp-sources.js",
+    "comps": 73,
+    "totalNodes": 271,
+    "dated": 74,
+    "gap": 197,
+    "verified": 67,
+    "fetched": 7,
+    "candidates": 7,
+    "rulesCovered": 72,
+    "timelines": 16,
+    "reasonTypes": {
+      "notpublished": 134,
+      "blocked": 18,
+      "network": 27,
+      "spa": 15,
+      "badurl": 3
+    },
+    "lastFetch": "2026-12-10",
+    "sitesFetched": 82,
+    "autoFilled": 1,
+    "note": "页面加载时自动装载本快照；举办期/暂定日期不冒充 DDL；抓不到的节点见 reason 并在「数据缺口」面板逐条列出。"
+  },
+  "log": [
+    {
+      "comp": "UKChO 英国化学奥林匹克",
+      "url": "https://www.seedasdan.asia/en/ukcho-en/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 3,
+      "subPages": 0
+    },
+    {
+      "comp": "UKChO 英国化学奥林匹克",
+      "url": "https://edu.rsc.org/enrichment/uk-chemistry-olympiad",
+      "ok": false,
+      "status": 403,
+      "reason": "官网反爬拦截（HTTP 403），需人工打开官网确认",
+      "reasonType": "blocked",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "BPhO英国物理奥林匹克",
+      "url": "https://www.seedasdan.asia/en/bpho-en/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 7,
+      "subPages": 0
+    },
+    {
+      "comp": "BPhO英国物理奥林匹克",
+      "url": "https://www.bpho.org.uk/bpho/",
+      "ok": false,
+      "status": 403,
+      "reason": "官网反爬拦截（HTTP 403），需人工打开官网确认",
+      "reasonType": "blocked",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "IPC&SPC",
+      "url": "https://www.seedasdan.asia/en/ipcspc-en/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 7,
+      "subPages": 0
+    },
+    {
+      "comp": "IPC&SPC",
+      "url": "https://www.bpho.org.uk/bpho/",
+      "ok": false,
+      "status": 403,
+      "reason": "官网反爬拦截（HTTP 403），需人工打开官网确认",
+      "reasonType": "blocked",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "AMC8",
+      "url": "https://www.seedasdan.asia/en/amc8-en/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 6,
+      "subPages": 0
+    },
+    {
+      "comp": "AMC8",
+      "url": "https://maa.org/student-programs/amc/",
+      "ok": false,
+      "status": 403,
+      "reason": "官网反爬拦截（HTTP 403），需人工打开官网确认",
+      "reasonType": "blocked",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "AMC10&AMC12",
+      "url": "https://www.seedasdan.asia/en/amc12-en/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 3,
+      "subPages": 0
+    },
+    {
+      "comp": "AMC10&AMC12",
+      "url": "https://maa.org/student-programs/amc/",
+      "ok": false,
+      "status": 403,
+      "reason": "官网反爬拦截（HTTP 403），需人工打开官网确认",
+      "reasonType": "blocked",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "澳大利亚AMC",
+      "url": "https://www.seedasdan.asia/en/amc-en/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 3,
+      "subPages": 0
+    },
+    {
+      "comp": "澳大利亚AMC",
+      "url": "https://www.amt.edu.au/amc",
+      "ok": false,
+      "status": 403,
+      "reason": "官网反爬拦截（HTTP 403），需人工打开官网确认",
+      "reasonType": "blocked",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "UKMT-SMC英国高级数学挑战",
+      "url": "https://www.seedasdan.asia/en/smc-en/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 4,
+      "subPages": 0
+    },
+    {
+      "comp": "UKMT-SMC英国高级数学挑战",
+      "url": "https://ukmt.org.uk/senior-challenges",
+      "ok": false,
+      "status": 200,
+      "reason": "官网为 JS 单页应用（静态 HTML 仅骨架），日期由接口动态加载，静态抓取取不到",
+      "reasonType": "spa",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "BMO英国数学奥林匹克竞赛",
+      "url": "https://www.seedasdan.asia/en/bmo-en/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 5,
+      "subPages": 0
+    },
+    {
+      "comp": "BMO英国数学奥林匹克竞赛",
+      "url": "https://ukmt.org.uk/senior-challenges/british-maths-olympiad-round-1",
+      "ok": false,
+      "status": 200,
+      "reason": "官网为 JS 单页应用（静态 HTML 仅骨架），日期由接口动态加载，静态抓取取不到",
+      "reasonType": "spa",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "TMUA-10月考期",
+      "url": "https://www.undergraduate.study.cam.ac.uk/apply/how/maths-admission-test",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 8,
+      "subPages": 0
+    },
+    {
+      "comp": "TMUA-1月考期",
+      "url": "https://www.undergraduate.study.cam.ac.uk/apply/how/maths-admission-test",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 8,
+      "subPages": 0
+    },
+    {
+      "comp": "袋鼠数学",
+      "url": "https://www.seedasdan.asia/en/?s=%E8%A2%8B%E9%BC%A0%E6%95%B0%E5%AD%A6",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 1,
+      "subPages": 0
+    },
+    {
+      "comp": "袋鼠数学",
+      "url": "https://mathkangaroo.org/mks/registration/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 1,
+      "subPages": 2
+    },
+    {
+      "comp": "AIME美国数学邀请赛",
+      "url": "http://www.seedasdan.org/amc12/",
+      "ok": false,
+      "status": 404,
+      "reason": "官网返回 HTTP 404",
+      "reasonType": "network",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "牛津MAT考试",
+      "url": "https://www.ox.ac.uk/admissions/undergraduate/applying-to-oxford/guide/admissions-tests/mat",
+      "ok": false,
+      "status": 403,
+      "reason": "官网反爬拦截（HTTP 403），需人工打开官网确认",
+      "reasonType": "blocked",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "BIO USACN美国生物奥林匹克",
+      "url": "https://www.seedasdan.asia/en/bious-en/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 3,
+      "subPages": 0
+    },
+    {
+      "comp": "BIO USACN美国生物奥林匹克",
+      "url": "https://www.usabo-trc.org/usabo-2025-calendar",
+      "ok": false,
+      "status": 404,
+      "reason": "官网返回 HTTP 404",
+      "reasonType": "network",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "Brainbee脑科学挑战-地区活动",
+      "url": "https://www.chinabrainbee.com/nationalprogram",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "USACO美国信息学奥林匹克",
+      "url": "https://usaco.org/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "CNEC经济学素养研习活动",
+      "url": "https://www.webloom.cn/bloom_web/#/GameData/CNEC?contestId=1017697392442650626&seasonId=1756057410587557888",
+      "ok": false,
+      "status": 200,
+      "reason": "官网为 JS 单页应用（静态 HTML 仅骨架），日期由接口动态加载，静态抓取取不到",
+      "reasonType": "spa",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "IPC&SPC MCQ",
+      "url": "https://www.seedasdan.asia/en/ipcspc-en/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 7,
+      "subPages": 0
+    },
+    {
+      "comp": "IPC&SPC MCQ",
+      "url": "https://www.bpho.org.uk/bpho/",
+      "ok": false,
+      "status": 403,
+      "reason": "官网反爬拦截（HTTP 403），需人工打开官网确认",
+      "reasonType": "blocked",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "iHOSA 健康与公益未来领袖研习社",
+      "url": "https://www.webloom.cn/#/iHOSA",
+      "ok": false,
+      "status": 200,
+      "reason": "官网为 JS 单页应用（静态 HTML 仅骨架），日期由接口动态加载，静态抓取取不到",
+      "reasonType": "spa",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "LNAT",
+      "url": "https://lnat.ac.uk/registration/register-for-your-test/",
+      "ok": false,
+      "status": 403,
+      "reason": "官网反爬拦截（HTTP 403），需人工打开官网确认",
+      "reasonType": "blocked",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "ASOP澳大利亚科学奥林匹克竞赛 - 物理",
+      "url": "https://www.seedasdan.asia/en/asop-en/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 3,
+      "subPages": 0
+    },
+    {
+      "comp": "ASOP澳大利亚科学奥林匹克竞赛 - 物理",
+      "url": "https://www.asi.edu.au/program/australian-science-olympiads/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 7,
+      "subPages": 0
+    },
+    {
+      "comp": "CCO",
+      "url": "https://www.seedasdan.asia/en/ccc-en/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 5,
+      "subPages": 0
+    },
+    {
+      "comp": "CCO",
+      "url": "https://www.cheminst.ca/discover/canadian-chemistry-contest/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 0,
+      "subPages": 2
+    },
+    {
+      "comp": "IEOC国际经济学奥林匹克",
+      "url": "https://ieochina.jinshuju.com/f/BKVZqg",
+      "ok": false,
+      "status": 0,
+      "reason": "官网无法访问（ERR_TLS_CERT_ALTNAME_INVALID），已回退内置快照",
+      "reasonType": "network",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "IMC英国数学测评（中级）",
+      "url": "http://www.seedasdan.asia/en/imc-en/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 5,
+      "subPages": 0
+    },
+    {
+      "comp": "IMC英国数学测评（中级）",
+      "url": "https://ukmt.org.uk/intermediate-challenges/intermediate-mathematical-challenge",
+      "ok": false,
+      "status": 200,
+      "reason": "官网为 JS 单页应用（静态 HTML 仅骨架），日期由接口动态加载，静态抓取取不到",
+      "reasonType": "spa",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "加拿大滑铁卢大学中（高）级数学竞赛CI(S)MC",
+      "url": "https://www.cemc.uwaterloo.ca/contests/euclid.html",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 3,
+      "subPages": 0
+    },
+    {
+      "comp": "HMMT哈佛-麻省理工大学数学竞赛",
+      "url": "https://www.hmmt.org",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 2,
+      "subPages": 0
+    },
+    {
+      "comp": "DMMC杜克数学大赛",
+      "url": "https://math.duke.edu/duke-math-meet",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 1,
+      "subPages": 0
+    },
+    {
+      "comp": "CCC加拿大滑铁卢计算机竞赛",
+      "url": "https://cemc.uwaterloo.ca/contests/ccc-cco.html",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 3,
+      "subPages": 0
+    },
+    {
+      "comp": "JPC英国物理初级挑战",
+      "url": "http://www.seedasdan.asia/en/jpc-en/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 4,
+      "subPages": 0
+    },
+    {
+      "comp": "JPC英国物理初级挑战",
+      "url": "https://www.bpho.org.uk/bpho/JPC.html",
+      "ok": false,
+      "status": 403,
+      "reason": "官网反爬拦截（HTTP 403），需人工打开官网确认",
+      "reasonType": "blocked",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "CAP加拿大物理奥林匹克",
+      "url": "https://www.seedasdan.asia/en/cap-en/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 3,
+      "subPages": 0
+    },
+    {
+      "comp": "IBO英国中级生物奥林匹克",
+      "url": "http://www.seedasdan.asia/en/ibo-en/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 3,
+      "subPages": 0
+    },
+    {
+      "comp": "IBO英国中级生物奥林匹克",
+      "url": "https://ukbiologycompetitions.org/intermediatebiologyolympiad.html",
+      "ok": false,
+      "status": 0,
+      "reason": "官网无法访问（ERR_TLS_CERT_ALTNAME_INVALID），已回退内置快照",
+      "reasonType": "network",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "CCC 加拿大化学思维挑战",
+      "url": "http://www.seedasdan.asia/en/ccc-en/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 5,
+      "subPages": 0
+    },
+    {
+      "comp": "CCC 加拿大化学思维挑战",
+      "url": "https://www.cheminst.ca/discover/canadian-chemistry-contest/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 0,
+      "subPages": 2
+    },
+    {
+      "comp": "IOLC 国际语言学活动",
+      "url": "http://www.ioling.org.cn/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 3,
+      "subPages": 0
+    },
+    {
+      "comp": "JCCO 加拿大初级化学奥林匹克",
+      "url": "http://www.seedasdan.asia/en/jcco-en/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 3,
+      "subPages": 0
+    },
+    {
+      "comp": "JCCO 加拿大初级化学奥林匹克",
+      "url": "https://www.jcco-occj.ca/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 1,
+      "subPages": 0
+    },
+    {
+      "comp": "ASOC 澳大利亚化学奥林匹克",
+      "url": "http://www.seedasdan.asia/en/asoc-en/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 3,
+      "subPages": 0
+    },
+    {
+      "comp": "SIN加拿大滑铁卢牛顿物理思维挑战",
+      "url": "http://www.seedasdan.asia/en/sin-en/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 3,
+      "subPages": 0
+    },
+    {
+      "comp": "F＝ma EXAM",
+      "url": "https://www.aapt.org/physicsteam/2025/registration.cfm",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 0,
+      "subPages": 2
+    },
+    {
+      "comp": "SMO新加坡数学奥林匹克",
+      "url": "https://sgmathsociety.org/singapore-mathematical-olympiad-smo/competition-schedule-2022/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 3,
+      "subPages": 0
+    },
+    {
+      "comp": "AIMO",
+      "url": "https://amt.edu.au/aimo",
+      "ok": false,
+      "status": 403,
+      "reason": "官网反爬拦截（HTTP 403），需人工打开官网确认",
+      "reasonType": "blocked",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "丘成桐",
+      "url": "http://www.yau-awards.com/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 5,
+      "subPages": 0
+    },
+    {
+      "comp": "ISEF再生元国际科学与工程大奖赛",
+      "url": "https://www.societyforscience.org/isef/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 3,
+      "subPages": 0
+    },
+    {
+      "comp": "Regeneron Science Talent Search",
+      "url": "https://www.societyforscience.org/regeneron-sts/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 8,
+      "subPages": 0
+    },
+    {
+      "comp": "Marshall Society Essay Competition",
+      "url": "https://docs.google.com/document/d/1mvv88C4Auy2NMnLq0X9dwWxvi_BEbUyVzBXMluYLIdQ/edit?tab=t.0#heading=h.eq31yd657gzj",
+      "ok": false,
+      "status": 0,
+      "reason": "官网无法访问（请求超时（9s）），已回退内置快照",
+      "reasonType": "network",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "纽约时报夏季读写比赛",
+      "url": "https://www.nytimes.com/column/learning-contests?module=inline",
+      "ok": false,
+      "status": 0,
+      "reason": "官网无法访问（请求超时（9s）），已回退内置快照",
+      "reasonType": "network",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "纽约时报观点写作比赛",
+      "url": "https://www.nytimes.com/2024/08/08/learning/open-letters-our-opinion-writing-contest.html",
+      "ok": false,
+      "status": 0,
+      "reason": "官网无法访问（请求超时（9s）），已回退内置快照",
+      "reasonType": "network",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "纽约时报个人叙事写作",
+      "url": "https://www.nytimes.com/2024/08/08/learning/tiny-memoir-contest-for-students-write-a-100-word-personal-narrative.html",
+      "ok": false,
+      "status": 0,
+      "reason": "官网无法访问（请求超时（9s）），已回退内置快照",
+      "reasonType": "network",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "纽约时报学生评论比赛",
+      "url": "https://www.nytimes.com/2024/07/25/learning/our-2024-25-student-contest-calendar.html",
+      "ok": false,
+      "status": 0,
+      "reason": "官网无法访问（请求超时（9s）），已回退内置快照",
+      "reasonType": "network",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "The Concord Review",
+      "url": "https://tcr.org/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "HIEEC哈佛国际经济学论文",
+      "url": "https://www.thehuea.org/general-8",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 4,
+      "subPages": 0
+    },
+    {
+      "comp": "HIR哈佛国际评论学术写作",
+      "url": "http://harvardinternationalreview.com",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 6,
+      "subPages": 2
+    },
+    {
+      "comp": "Re: think论文竞赛",
+      "url": "https://cambridge-research.org/essay-competition-2024/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 1,
+      "subPages": 0
+    },
+    {
+      "comp": "Kaggle",
+      "url": "https://www.kaggle.com/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "CBPA未来商业领袖研习社",
+      "url": "https://www.webloom.cn/bloom_web/#/GameData/SKT-CBPA?contestId=1127419795642359808&seasonId=1652158744366260224",
+      "ok": false,
+      "status": 200,
+      "reason": "官网为 JS 单页应用（静态 HTML 仅骨架），日期由接口动态加载，静态抓取取不到",
+      "reasonType": "spa",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "WGHS沃顿投资大赛",
+      "url": "https://globalyouth.wharton.upenn.edu/competitions/investment-competition/",
+      "ok": false,
+      "status": 0,
+      "reason": "官网无法访问（ENOTFOUND），已回退内置快照",
+      "reasonType": "network",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "MEC全球模拟企业家大赛",
+      "url": "https://www.officialmec.cn/",
+      "ok": false,
+      "status": 0,
+      "reason": "官网无法访问（UNABLE_TO_VERIFY_LEAF_SIGNATURE），已回退内置快照",
+      "reasonType": "network",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "DC 钻石挑战赛",
+      "url": "https://diamondchallenge.org/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 0,
+      "subPages": 1
+    },
+    {
+      "comp": "DECA全美高中生商业挑战赛",
+      "url": "https://www.deca.org",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 4,
+      "subPages": 0
+    },
+    {
+      "comp": "CTB全球青年研究创新论坛",
+      "url": "https://www.chinathinksbig.com/?ndr=true",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 26,
+      "subPages": 0
+    },
+    {
+      "comp": "康莱德创新挑战赛",
+      "url": "http://www.conradchallengechina.cn/",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 7,
+      "subPages": 0
+    },
+    {
+      "comp": "TG全球女性科技创新大赛",
+      "url": "https://technovationchallenge.org/",
+      "ok": false,
+      "status": 403,
+      "reason": "官网反爬拦截（HTTP 403），需人工打开官网确认",
+      "reasonType": "blocked",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "MidMCM美国中学生数学建模",
+      "url": "https://www.himcmcontest.com",
+      "ok": false,
+      "status": 200,
+      "reason": "官网为 JS 单页应用（静态 HTML 仅骨架），日期由接口动态加载，静态抓取取不到",
+      "reasonType": "spa",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "HiMCM -美国高中生数学建模竞赛",
+      "url": "https://www.himcmcontest.com",
+      "ok": false,
+      "status": 200,
+      "reason": "官网为 JS 单页应用（静态 HTML 仅骨架），日期由接口动态加载，静态抓取取不到",
+      "reasonType": "spa",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "IMMC/IM2C 国际数学建模挑战赛",
+      "url": "https://www.immchallenge.org/Pages/Sample.html",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 0,
+      "subPages": 0
+    },
+    {
+      "comp": "（MCM/ICM）全球大学生数模竞赛",
+      "url": "https://www.comap.com/undergraduate/contests/index.html",
+      "ok": true,
+      "status": 200,
+      "reason": "",
+      "reasonType": "",
+      "hits": 1,
+      "subPages": 0
+    }
+  ]
+}

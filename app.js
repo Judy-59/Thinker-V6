@@ -756,6 +756,7 @@ let cfg={ aiNarrative:true, showGAP:true, showTag:true, showHw:true };
 let dashCat='all', dashQ='', remRange=7, remQ='';
 let ratingQ='', reportQ='';   // V4-2 星级评定 / 报告中心：项目·学管·学生 搜索词
 let compFilter='on', compQ='', evRemQ='', evRange=7, activeComp=null, taskRange=7;
+let compBiz='all', compL2='all';   /* V33：赛事一级（考培/项目/其他/全部）与二级分类筛选 */
 let eventModule='race'; // race | dynamic | promo | basic
 let eventView='decode', scriptType='', scriptQ='';  // 赛事与任务顶层：赛事解读 / 任务发布 / 备忘录
 /* V15 备忘录：月份偏移 / 选中日期 / 紧迫度筛选 */
@@ -805,7 +806,7 @@ function load(){
   const classIndex={}; classOrder.forEach((c,i)=>classIndex[c]=i);
   /* V25：AMC10 三名学生应同属「2026年AMC10提高班0918」——陈思远不再是 1V1 */
   (data.students||[]).forEach(s=>{ if(/AMC10/.test(s.program||'')) s.className='2026年AMC10提高班0918'; });
-  (data.students||[]).forEach((s,i)=>{ s.tags=s.tags||[]; s.nextHomework=s.nextHomework||''; s.homeworkFiles=s.homeworkFiles||[]; s.history=s.history||[]; s.course=s.course||{total:0,done:0}; if(s.accuracy==null)delete s.accuracy;
+  (data.students||[]).forEach((s,i)=>{ s.tags=s.tags||[]; s.nextHomework=s.nextHomework||''; s.homeworkFiles=s.homeworkFiles||[]; s.wrongs=s.wrongs||[]; s.history=s.history||[]; s.course=s.course||{total:0,done:0}; if(s.accuracy==null)delete s.accuracy;
     if(!s.scores) s.scores=makeScores(s,i); // 学生档案成绩表：老数据自动补齐
     s.className=s.className||classNameOf(s,i);
     s.classLink=s.classLink||('https://edu.example.com/class/'+s.id);
@@ -909,6 +910,137 @@ function load(){
     });
     data.consumeV26Migrated=true;
   }
+  /* V29：按《赛事清单+网址》幂等补全赛事。只补缺失项，绝不覆盖已有手工数据 */
+  (function ensureCompSources(){
+    const list=window.COMP_SOURCES||[]; if(!list.length)return;
+    data.competitions=data.competitions||[];
+    let seededAny=false;   /* V34：任意迁移发生即写回 localStorage */
+    const catMap={'数学类':['考培类竞赛','数学竞赛'],'物理类':['考培类竞赛','物理竞赛'],
+      '化学类':['考培类竞赛','化学竞赛'],'生物类':['考培类竞赛','生物竞赛'],
+      '计算机类':['考培类竞赛','计算机竞赛'],'语言类':['考培类竞赛','语言学竞赛'],
+      '法律类':['考培类竞赛','入学考'],'商科类':['项目类竞赛','商业竞赛'],
+      '科创类':['项目类竞赛','科创竞赛'],'写作类':['项目类竞赛','写作竞赛'],
+      '综合类':['项目类竞赛','综合类竞赛']};
+    const exist=new Set(data.competitions.map(c=>String(c.srcName||c.name||'').trim()));
+    list.forEach((s,i)=>{
+      if(exist.has(s.name))return;
+      exist.add(s.name);
+      /* V34：优先按项目名精确识别（如 NEC / IEOC 属考培类·经济学竞赛），识别不到再按大类兜底 */
+      const ci=catInfo(s.name), fallback=catMap[s.cat]||['项目类竞赛','综合类竞赛'];
+      const [l1,l2]=(ci.l1&&ci.l1!=='未分类')
+        ?[ci.l1,(ci.l2&&ci.l2!=='待补充')?ci.l2:fallback[1]]:fallback;
+      const exam=(s.nodes||[]).filter(n=>n.date&&/考试|Exam|Final/i.test(n.n)).pop()?.date||shiftDateStr(today(),60);
+      const c={id:'CS'+i,name:s.name,program:s.name,srcName:s.name,catGroup:s.cat,
+        l1,l2,examDate:exam,color:'#5b57e8',status:'on',scoreLines:[],
+        website:(s.sites[0]||{}).url||'',
+        websites:(s.sites||[]).map(w=>({label:w.label,url:w.url})),
+        rules:'',scripts:[],nodes:[],tasks:[],
+        syncMeta:{sources:(s.sites||[]).map(w=>w.url),lastSync:''}};
+      try{c.scripts=defaultCompScripts(c);}catch(e){}
+      data.competitions.push(c);
+    });
+    /* 既有赛事补类别与同步源，保证同类别相邻；已有字段一律不动 */
+    data.competitions.forEach(c=>{
+      if(!c.catGroup){
+        const l2=c.l2||'';
+        c.catGroup=/数学/.test(l2)?'数学类':/物理/.test(l2)?'物理类':/化学/.test(l2)?'化学类'
+          :/生物/.test(l2)?'生物类':/计算机/.test(l2)?'计算机类':/商/.test(l2)?'商科类'
+          :/写作/.test(l2)?'写作类':/科创|建模/.test(l2)?'科创类':'综合类';
+      }
+      /* V34：纠正「商科类」一刀切造成的误归 —— NEC / IEOC / IEO 按项目名属考培类·经济学竞赛；
+         仅作用于仍是大类兜底值的记录，用户手工改过的分类不动，necFixVer 保证只跑一次 */
+      if(!c.necFixVer){
+        const ci=catInfo(c.name||c.program||'');
+        if(ci.l1==='考培类竞赛'&&ci.l2==='经济学竞赛'&&c.l1==='项目类竞赛'&&c.l2==='商业竞赛'){
+          c.l1='考培类竞赛';c.l2='经济学竞赛';seededAny=true;
+        }
+        c.necFixVer=1;seededAny=true;
+      }
+      c.nodes=c.nodes||[]; c.tasks=c.tasks||[];
+      if(!c.syncMeta)c.syncMeta={sources:(c.websites||[]).map(w=>w.url).filter(Boolean),lastSync:''};
+    });
+    /* V32：页面加载即自动装载官方快照（规则 + 节点 + DDL + 缺口原因 + 赛季时间线），无需手动同步。
+       幂等：nodeSeedVer=7；用户手工改过的节点(edited)、规则(rulesEdited)一律不覆盖。
+       v7 刷新官方确证候选，并清掉上一版把中国赛区日期错配到海外赛区的 fetch 日期。 */
+    const byName=new Map(list.map(s=>[s.name,s]));
+    const SEED_VER=7;
+    data.competitions.forEach(c=>{
+      c.nodes=c.nodes||[];
+      c.nodes.forEach(n=>{ if(n.review){delete n.review;seededAny=true;} });
+      const s=byName.get(String(c.srcName||c.name||'').trim());
+      if(s){
+        /* 规则：只在用户没在「编辑资料」里手工改过时铺入 */
+        if(s.rules && !c.rulesEdited){
+          c.rules=s.rules; c.rulesSrc=s.rulesSrc||'';
+          c.rulesNote=s.rulesNote||''; c.cycle=s.cycle||''; c.season=s.season||'';
+        }
+        /* 官网赛季时间线：信息展示，与 DDL 口径严格分离 */
+        c.compTimeline=s.timeline||[];
+        const srcNodes=new Map((s.nodes||[]).map(n=>[n.n,n]));
+        c.nodes.forEach(n=>{
+          const sn=srcNodes.get(n.n); if(!sn||n.edited)return;   /* 人工改过的一律不动 */
+          /* v6：快照已判定为错配（本地有 fetch 日期、官方快照该赛区为空）→ 清回待确认 */
+          if((c.nodeSeedVer||0)<7 && !sn.date && n.date && n.src==='fetch'){
+            n.date=''; n.evidence=''; n.confidence=''; seededAny=true;
+          }
+          if(!n.date){
+            if((c.nodeSeedVer||0)<7){
+              /* 强制刷新：写入最新快照的候选与原因分类 */
+              n.candidates=sn.candidates||[]; n.reason=sn.reason||'';
+              n.reasonType=sn.reasonType||'notpublished'; seededAny=true;
+            }else{
+              if(sn.reason&&!n.reason){n.reason=sn.reason;seededAny=true;}
+              if(sn.candidates&&!n.candidates){n.candidates=sn.candidates;seededAny=true;}
+            }
+          }
+          if(!n.zone&&sn.zone)n.zone=sn.zone;
+          if(!n.site&&sn.site)n.site=sn.site;
+        });
+      }
+      if(c.nodeSeedVer===SEED_VER)return;
+      if(!s){c.nodeSeedVer=SEED_VER;return;}
+      c.nodes=c.nodes.filter(n=>!n.auto||n.edited);   /* 手工新建/改过的节点一律保留 */
+      const have=new Set(c.nodes.map(x=>x.n));
+      (s.nodes||[]).forEach(n=>{
+        if(have.has(n.n))return; have.add(n.n);
+        c.nodes.push({n:n.n,date:n.date||'',done:false,auto:true,
+          src:n.src||'pending',zone:n.zone||'',site:n.site||'',
+          reason:n.reason||'',reasonType:n.reasonType||'notpublished',
+          candidates:n.candidates||[],evidence:n.evidence||'',syncedAt:today()});
+      });
+      c.nodes.sort((a,b)=>String(a.date||'9999').localeCompare(String(b.date||'9999')));
+      c.nodeSeedVer=SEED_VER; seededAny=true;
+    });
+    /* V32：清理内置示例赛事（C1~C5）里混进赛事时间线的「机构内部教学节点」。
+       这批赛事由 seedData() 用 d(±n) 生成，节点是基础班开课 / 模考 / 考前冲刺 / 入学基线测
+       等教学服务安排，并非官方赛事节点；日期随首次打开时间固化，与真实赛季脱节
+       （AMC10 的「正式考试」被写成 2027-01 才考，实际 2026-11-05/06 已考完）。
+       幂等：demoFixVer；用户手工改过的节点(edited)一律保留。 */
+    const DEMO_INTERNAL=/基础班开课|第[一二]次模考|考前冲刺|入学基线测|阶段测|模考卷/;
+    const AMC_OFFICIAL={'报名截止':'2026-10-26','正式考试':'2026-11-06','出分':''};
+    const AMC_EVIDENCE='MAA《2026-2027 AMC 8/10/12 Official Rules and Policies》及中国赛区承办方 2026-27 赛程公告';
+    data.competitions.forEach(c=>{
+      if(c.srcName||!/^C[1-5]$/.test(c.id||''))return;
+      if(c.demoFixVer===2)return;
+      c.nodes=(c.nodes||[]).filter(n=>!DEMO_INTERNAL.test(n.n||''));
+      if(/AMC1[02].*2026/.test(c.name||'')){
+        c.nodes.forEach(n=>{
+          if(n.edited||!Object.prototype.hasOwnProperty.call(AMC_OFFICIAL,n.n))return;
+          n.date=AMC_OFFICIAL[n.n]; n.src='verified'; n.evidence=AMC_EVIDENCE;
+          n.done=!!n.date && n.date<today();
+          if(!n.date){
+            n.reason='官方仅注明竞赛结束后 6-8 周查分，未公布具体成绩发布日期';
+            n.reasonType='notpublished';
+          }else{ n.reason=''; n.reasonType=''; }
+        });
+        c.examDate='2026-11-06';
+      }
+      c.nodes.sort((a,b)=>String(a.date||'9999').localeCompare(String(b.date||'9999')));
+      c.demoFixVer=2; seededAny=true;
+    });
+    data.compDataMeta=window.COMP_DATA_META||null;
+    if(seededAny){ try{ localStorage.setItem(LS_KEY, JSON.stringify(data)); }catch(e){} }
+  })();
   state=data;
   /* V18：评分依据统一为次数口径 —— 历史通知按当前学生教务明细重算指标与依据文本 */
   (data.ratingNotices||[]).forEach(n=>{
@@ -1161,8 +1293,45 @@ function hrsApplyDraft(){
 }
 /* 课次实例：同一「班级 + 上课日期 + 时段」视为同一堂课，班课只计一次课时 */
 /* V26c：课消以「学生档案 → 课消明细」的核销记录(s.consume)为唯一数据源。
-   同一「班级 + 日期 + 时段」视为同一堂课，班课只计一次课时；出勤学生数取该堂课实到人数。 */
+   同一「班级 + 日期 + 时段」视为同一堂课，班课只计一次课时。
+   注意：「在班人数」≠ 实到人数 —— 学生缺课但仍在班，课酬仍按在班人数分档。 */
+/* 班级在班名册：按「班级 + 日期 + 时段」统计该堂课开课时的在班学生数。
+   数据源是每名学生的课表课次，缺课学生照样在名册里；中途进班的学生只在其进班后的课次出现。 */
+function classRosterAtSession(){
+  const map=new Map();
+  (state.students||[]).forEach(s=>{
+    const cls=s.className||'未分班';
+    const is1v1=/^1V1/.test(cls);
+    (s.schedule||[]).forEach(c=>{
+      if(!c.date)return;
+      const key=[is1v1?('STU:'+s.id):cls, c.date, c.time||''].join('|');
+      if(!map.has(key))map.set(key,new Set());
+      map.get(key).add(s.id);
+    });
+  });
+  return map;
+}
+/* 上课时段补全：部分补录的课消记录（如「未出勤(扣课时)」）只有日期没有时段，
+   统一从课表按「班级 + 日期」取该课次时段；当日无课表时回退到该班级的常用时段。 */
+function classTimeLookup(){
+  const byDate=new Map(), byClass=new Map();
+  (state.students||[]).forEach(s=>{
+    const cls=s.className||'未分班';
+    (s.schedule||[]).forEach(c=>{
+      if(!c.date||!c.time)return;
+      const dk=cls+'|'+c.date;
+      if(!byDate.has(dk))byDate.set(dk,[]);
+      if(!byDate.get(dk).includes(c.time))byDate.get(dk).push(c.time);
+      if(!byClass.has(cls))byClass.set(cls,new Map());
+      const f=byClass.get(cls); f.set(c.time,(f.get(c.time)||0)+1);
+    });
+  });
+  const typical=new Map();
+  byClass.forEach((freq,cls)=>{const top=[...freq.entries()].sort((a,b)=>b[1]-a[1])[0];if(top)typical.set(cls,top[0]);});
+  return {byDate,typical};
+}
 function classSessions(){
+  const roster=classRosterAtSession(), times=classTimeLookup();
   const map=new Map();
   (state.students||[]).forEach(s=>{
     const cls=s.className||'未分班', prog=s.program||'未分类', mgr=s.manager||'未分配', mentor=s.mentor||mgr;
@@ -1172,18 +1341,39 @@ function classSessions(){
       if(att==='未出勤(不扣课时)')return;                    // 不扣课时不产生课消
       const lessonH=Number(r.lessons)||0;
       if(lessonH<=0)return;                                 // 0 课时不计
+      /* 缺时段的补录记录按课表补全，保证「日期 + 时间」完整，并与该课次正常记录合并 */
+      let tm=String(r.time||'').trim();
+      if(!tm){
+        const cands=times.byDate.get(cls+'|'+r.date)||[];
+        tm=cands[0]||times.typical.get(cls)||'时段未登记';
+      }
       /* 班课按班级+日期+时段聚合（含上课时间）；1V1 用学生标识避免误并 */
       const is1v1=/^1V1/.test(cls);
-      const key=[is1v1?('STU:'+s.id):cls, r.date, r.time||''].join('|');
-      if(!map.has(key))map.set(key,{key,program:prog,className:cls,date:r.date,time:r.time||'',
+      const key=[is1v1?('STU:'+s.id):cls, r.date, tm].join('|');
+      if(!map.has(key))map.set(key,{key,program:prog,className:cls,date:r.date,time:tm,
         lesson:r.lesson||cls,lessons:lessonH,teacher:r.teacher||mentor,
-        students:new Set(),managers:new Set()});
+        students:new Set(),rosterStudents:new Set(),managers:new Set(),headcount:0});
       const o=map.get(key);
-      if(!/未出勤/.test(att))o.students.add(s.id);           // 未出勤(扣课时)计课时但不计实到
+      o.rosterStudents.add(s.id);                            // 有核销记录 ⇒ 该生当时在班（含缺课）
+      if(!/未出勤/.test(att))o.students.add(s.id);           // 实到学生（仅用于「涉及学生数」）
       o.managers.add(mgr);
+      /* 人工校正的在班人数优先 */
+      const hc=Number(r.headcount??r.onClassCount??r.classSize);
+      if(Number.isFinite(hc)&&hc>o.headcount)o.headcount=hc;
     });
   });
-  return [...map.values()].sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.time).localeCompare(String(b.time)));
+  const sessions=[...map.values()];
+  sessions.forEach(o=>{
+    /* 优先级：人工校正 > 该堂课课表名册 > 有核销记录在班学生 > 实到学生 */
+    let rc=roster.get(o.key)?.size||0;
+    if(!rc&&!/^1V1/.test(o.className)){
+      const prefix=o.className+'|'+o.date+'|';              // 缺课核销可能没写时段，按同日同班名册兜底
+      roster.forEach((v,k)=>{ if(k.startsWith(prefix))rc=Math.max(rc,v.size); });
+    }
+    o.headcount=o.headcount||rc||o.rosterStudents.size||o.students.size;
+    delete o.rosterStudents;
+  });
+  return sessions.sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.time).localeCompare(String(b.time)));
 }
 function hoursSummary(list,dim){
   const map=new Map();
@@ -1195,6 +1385,22 @@ function hoursSummary(list,dim){
     });
   });
   return [...map.values()].sort((a,b)=>b.hours-a.hours);
+}
+/* 导师课时按「上课时在班人数」分列：1~9 人 / 10 人及以上。
+   每一堂课按其当次在班人数归入唯一一列，课时只计一次，不随班级后续进人而回溯改写。 */
+const HRS_HC_COLS=['1人课时','2人课时','3人课时','4人课时','5人课时','6人课时','7人课时','8人课时','9人课时','10人及以上课时'];
+function hoursHeadcountRows(list){
+  const map=new Map();
+  list.forEach(o=>{
+    const teacher=o.teacher||'未分配';
+    if(!map.has(teacher))map.set(teacher,{name:teacher,total:0,buckets:Array(10).fill(0),noHeadcount:0});
+    const m=map.get(teacher), hrs=Number(o.lessons)||0, hc=Number(o.headcount)||0;
+    m.total+=hrs;
+    if(hc>=10)m.buckets[9]+=hrs;
+    else if(hc>=1)m.buckets[hc-1]+=hrs;
+    else m.noHeadcount+=hrs;   // 缺课核销等无在班人数记录：计入总课时，但不归入人数列
+  });
+  return [...map.values()].sort((a,b)=>b.total-a.total);
 }
 function hoursByProgram(list){
   const map=new Map();
@@ -1224,20 +1430,128 @@ function renderHoursSumTable(list,dim){
   const foot=`<tfoot><tr class="hrs-total-row"><td>去重后合计</td><td class="hrs-num">${totalHours}</td><td class="hrs-num">${list.length}</td><td class="hrs-num">${allStu.size}</td></tr></tfoot>`;
   return `<div class="hrs-table-wrap"><table class="tbl hrs-sum-tbl"><thead><tr><th>${dimLabel}</th><th>${saEsc(hoursRangeLabel())} · 课消（课时）</th><th>课次数</th><th>涉及学生数</th></tr></thead><tbody>${rows}</tbody>${foot}</table></div>`;
 }
-/* V25：界面只按竞赛汇总课时；明细（课节/班级/导师/时间）仅在导出 CSV 中呈现 */
-function renderHoursDetailTable(list){
-  const map=new Map();
-  list.forEach(o=>{
-    if(!map.has(o.program))map.set(o.program,{program:o.program,hours:0,sessions:0,students:new Set()});
-    const m=map.get(o.program);m.hours+=o.lessons;m.sessions++;o.students.forEach(id=>m.students.add(id));
+/* 导师 × 在班人数课时矩阵（页面第一个板块） */
+function renderHoursHeadcountTable(list){
+  const rows=hoursHeadcountRows(list);
+  const sums=Array(10).fill(0); let total=0,noHc=0;
+  rows.forEach(r=>{ total+=r.total; r.buckets.forEach((v,i)=>sums[i]+=v); noHc+=r.noHeadcount; });
+  const body=rows.map(r=>`<tr><td><b>${saEsc(r.name)}</b></td><td class="hrs-num">${r.total}</td>${r.buckets.map(v=>`<td class="hrs-num">${v||''}</td>`).join('')}<td class="hc-detail-cell"><button class="hc-view-btn" data-hrs-detail="${saEsc(r.name)}" title="查看 ${saEsc(r.name)} 的课时明细">查看</button></td></tr>`).join('')
+    ||'<tr><td colspan="13" class="hrs-empty">当前筛选下暂无课消记录</td></tr>';
+  const foot=`<tr><td>合计</td><td class="hrs-num">${total}</td>${sums.map(v=>`<td class="hrs-num">${v}</td>`).join('')}<td class="hc-detail-cell"></td></tr>`;
+  return `<div class="hrs-table-wrap"><table class="tbl hrs-hc-tbl"><thead><tr><th rowspan="2" class="hc-col-1">导师</th><th rowspan="2" class="hc-col-2">总课时</th><th colspan="10">课时明细</th><th rowspan="2" class="hc-col-detail">明细</th></tr><tr>${HRS_HC_COLS.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>`;
+}
+/* 每位导师行的「查看」：只展示该导师构成左侧各分档数字的逐课次明细 */
+function openHoursDetailModal(teacher){
+  const list=hoursFiltered().filter(o=>(o.teacher||'未分配')===teacher).slice().sort((a,b)=>
+    String(a.className).localeCompare(String(b.className),'zh-CN')||
+    String(a.date).localeCompare(String(b.date))||String(a.time).localeCompare(String(b.time)));
+  const groups=new Map();
+  list.forEach(o=>{ if(!groups.has(o.className))groups.set(o.className,[]); groups.get(o.className).push(o); });
+  const total=list.reduce((s,o)=>s+(Number(o.lessons)||0),0);
+  const rows=[...groups.entries()].map(([cls,arr])=>arr.map((o,i)=>
+    `<tr>${i===0?`<td rowspan="${arr.length}" class="hcd-cls"><b>${saEsc(cls)}</b></td>`:''}`+
+    `<td>${saEsc(o.date+' '+(o.time||''))}</td>`+
+    `<td class="hrs-num">${Number(o.headcount)||0}</td>`+
+    `<td class="hrs-num">${Number(o.lessons)||0}</td></tr>`).join('')).join('');
+  const table=list.length
+    ? `<div class="hrs-table-wrap"><table class="tbl hrs-detail-modal-tbl"><thead><tr><th>班级</th><th>上课时间</th><th>在班人数</th><th>课时</th></tr></thead><tbody>${rows}</tbody><tfoot><tr class="hrs-total-row"><td colspan="3">合计（${list.length} 堂课）</td><td class="hrs-num">${total}</td></tr></tfoot></table></div>`
+    : '<div class="hrs-empty">当前筛选下暂无课消记录</div>';
+  openModal('课时明细 · '+teacher+' · '+hoursRangeLabel(),
+    `<div class="hrs-modal-wrap">${table}</div>`,
+    [{t:'关闭',cls:'btn-ghost',fn:closeModal}],{wide:true});
+}
+/* 课消明细分类：竞赛类别（考培类 / 项目类 / 学科类 / 其他）+ 一级 / 二级分类
+   赛事记录上人工改过的一级/二级分类优先，否则回退自动识别 */
+function hoursProgramCatInfo(program){
+  const info=catInfo(program);
+  const comps=(state.competitions||[]).filter(c=>c.program===program);
+  const comp=comps.find(c=>c.l1&&c.l1!=='未分类')||comps[0];
+  const l1=comp?.l1||info.l1||'未分类';
+  let l2=comp?.l2||info.l2||'';
+  if(l2==='待补充')l2='';
+  const biz=(state.taxonomy.categories||[]).find(c=>c.name===l1)?.biz||info.cat;
+  const cat=(l1==='未分类'||!['exam','project','subject'].includes(biz))
+    ?{key:'other',label:'其他'}
+    :{key:biz,label:{exam:'考培类',project:'项目类',subject:'学科类'}[biz]};
+  return {cat,l1,l2:l2||'-'};
+}
+function hoursProgramCat(program){ return hoursProgramCatInfo(program).cat; }
+/* V33：一级分类按系统分类色上色，改分类配色时表格自动跟随 */
+function l1TagStyle(l1){
+  const c=(state.taxonomy.categories||[]).find(x=>x.name===l1);
+  const hex=/^#[0-9a-f]{6}$/i.test(c?.color||'')?c.color:'#6b7280';
+  return `background:${hex}1f;color:${hex};border:1px solid ${hex}38`;
+}
+/* V35：课消明细改为左右两张并排卡片
+   左卡片「按竞赛」：保留一级/二级分类 + 竞赛名称 + 课时 / 课次 / 在服务人数
+   右卡片「按二级分类」：不出现竞赛名称，横向表头 一级分类 / 二级分类 / 课时课次 / 在服务人数，纵向为类别名称
+   两表共用同一份 list 与「服务中」学生口径；合计按表内竞赛的学生 id 去重，与各行自洽 */
+function hoursDetailStats(list){
+  /* 在服务人数口径：服务状态「服务中」的学生，按其 program 归集，按学生 id 去重 */
+  const servingByProgram=new Map();
+  (state.students||[]).forEach(s=>{
+    if((s.serviceStatus||'服务中')!=='服务中')return;
+    const p=s.program||'未分类';
+    if(!servingByProgram.has(p))servingByProgram.set(p,new Set());
+    servingByProgram.get(p).add(s.id);
   });
-  const rows=[...map.values()].sort((a,b)=>b.hours-a.hours).map(o=>`<tr>
-    <td><b>${saEsc(o.program)}</b></td><td class="hrs-num">${o.hours}</td>
-    <td class="hrs-num">${o.sessions}</td><td class="hrs-num">${o.students.size}</td></tr>`).join('')
+  const comps=new Map();
+  list.forEach(o=>{
+    if(!comps.has(o.program)){
+      const ci=hoursProgramCatInfo(o.program);
+      comps.set(o.program,{program:o.program,cat:ci.cat,l1:ci.l1,l2:ci.l2,hours:0,sessions:0});
+    }
+    const m=comps.get(o.program);m.hours+=o.lessons;m.sessions++;
+  });
+  return {comps,servingByProgram};
+}
+function renderHoursDetailTable(list){
+  const {comps,servingByProgram}=hoursDetailStats(list);
+  const CAT_ORDER={exam:0,project:1,subject:2,other:3};
+  const cmp=(a,b)=>(CAT_ORDER[a.cat.key]??9)-(CAT_ORDER[b.cat.key]??9)
+    ||String(a.l1).localeCompare(String(b.l1),'zh-CN')
+    ||String(a.l2).localeCompare(String(b.l2),'zh-CN')
+    ||String(a.program||'').localeCompare(String(b.program||''),'zh-CN');
+  const allServing=new Set();
+  comps.forEach(o=>(servingByProgram.get(o.program)||[]).forEach(id=>allServing.add(id)));
+  const totalHours=list.reduce((a,o)=>a+o.lessons,0);
+  const dual=(h,s)=>`<b>${h}</b><span class="hrs-u">课时</span><em>/</em><b>${s}</b><span class="hrs-u">课次</span>`;
+
+  /* 左：按竞赛，一行一个竞赛 */
+  const compRows=[...comps.values()].sort(cmp).map(o=>`<tr>
+    <td><span class="hrs-l1-tag" style="${l1TagStyle(o.l1)}">${saEsc(o.l1)}</span></td>
+    <td>${saEsc(o.l2)}</td>
+    <td class="hrs-comp-name"><b>${saEsc(o.program)}</b></td>
+    <td class="hrs-num">${o.hours}</td><td class="hrs-num">${o.sessions}</td>
+    <td class="hrs-num">${servingByProgram.get(o.program)?.size||0}</td></tr>`).join('')
+    ||'<tr><td colspan="6" class="hrs-empty">当前筛选下暂无课消记录</td></tr>';
+  const compFoot=`<tfoot><tr class="hrs-total-row"><td colspan="3">总共</td><td class="hrs-num">${totalHours}</td><td class="hrs-num">${list.length}</td><td class="hrs-num">${allServing.size}</td></tr></tfoot>`;
+  const left=`<div class="card hours-card hrs-mini-card">
+    <div class="hrs-subtitle hrs-mini-title">按竞赛</div>
+    <div class="hrs-table-wrap"><table class="tbl hrs-detail-tbl"><thead><tr><th>一级分类</th><th>二级分类</th><th>竞赛名称</th><th>课时</th><th>课次数</th><th>在服务人数</th></tr></thead><tbody>${compRows}</tbody>${compFoot}</table></div>
+  </div>`;
+
+  /* 右：按一级+二级分类汇总，同一类别下的竞赛合并，学生按 id 去重 */
+  const cats=new Map();
+  comps.forEach(o=>{
+    const key=o.l1+'\u0001'+o.l2;
+    if(!cats.has(key))cats.set(key,{cat:o.cat,l1:o.l1,l2:o.l2,hours:0,sessions:0,ids:new Set()});
+    const g=cats.get(key);
+    g.hours+=o.hours;g.sessions+=o.sessions;
+    (servingByProgram.get(o.program)||[]).forEach(id=>g.ids.add(id));
+  });
+  const catRows=[...cats.values()].sort(cmp).map(o=>`<tr>
+    <td><span class="hrs-l1-tag" style="${l1TagStyle(o.l1)}">${saEsc(o.l1)}</span></td>
+    <td class="hrs-cat-name"><b>${saEsc(o.l2)}</b></td>
+    <td class="hrs-num hrs-dual">${dual(o.hours,o.sessions)}</td>
+    <td class="hrs-num">${o.ids.size}</td></tr>`).join('')
     ||'<tr><td colspan="4" class="hrs-empty">当前筛选下暂无课消记录</td></tr>';
-  const totalHours=list.reduce((a,o)=>a+o.lessons,0), allStu=new Set(); list.forEach(o=>o.students.forEach(id=>allStu.add(id)));
-  const foot=`<tfoot><tr class="hrs-total-row"><td>总共</td><td class="hrs-num">${totalHours}</td><td class="hrs-num">${list.length}</td><td class="hrs-num">${allStu.size}</td></tr></tfoot>`;
-  return `<div class="hrs-table-wrap"><table class="tbl hrs-detail-tbl"><thead><tr><th>竞赛名称</th><th>课时</th><th>课次数</th><th>涉及学生数</th></tr></thead><tbody>${rows}</tbody>${foot}</table></div>`;
+  const catFoot=`<tfoot><tr class="hrs-total-row"><td colspan="2">总共</td><td class="hrs-num hrs-dual">${dual(totalHours,list.length)}</td><td class="hrs-num">${allServing.size}</td></tr></tfoot>`;
+  const right=`<div class="card hours-card hrs-mini-card">
+    <div class="hrs-subtitle hrs-mini-title">按二级分类</div>
+    <div class="hrs-table-wrap"><table class="tbl hrs-cat-tbl"><thead><tr><th>一级分类</th><th>二级分类</th><th>课时课次</th><th>在服务人数</th></tr></thead><tbody>${catRows}</tbody>${catFoot}</table></div>
+  </div>`;
+  return left+right;
 }
 function renderHoursPanel(){
   const comps=hoursCompOptions();
@@ -1259,21 +1573,20 @@ function renderHoursPanel(){
         <button class="btn btn-ghost btn-sm" id="btnExportHoursAll">导出全部课时</button>
         <button class="btn btn-primary btn-sm" id="btnExportHours">导出当前筛选课时</button>
       </div></div>
-    <div class="hrs-subtitle">课时统计 <span class="tag soft">${saEsc(hoursRangeLabel())}</span></div>
-    <div id="hrsSumWrap">${renderHoursSumTable(list,hoursDim)}</div>
+    <div class="hrs-subtitle">导师课时分班型统计</div>
+    <div id="hrsHeadcountWrap">${renderHoursHeadcountTable(list)}</div>
   </div>
-  <div class="card hours-card" style="margin-top:16px">
+  <div class="hrs-detail-section">
     <div class="hrs-subtitle">课消明细</div>
-    <div id="hrsDetailWrap">${renderHoursDetailTable(list)}</div>
+    <div id="hrsDetailWrap" class="hrs-detail-grid">${renderHoursDetailTable(list)}</div>
   </div>`;
 }
 /* 搜索框输入时只刷新两张表，避免重建导致输入焦点丢失 */
 function refreshHoursTables(){
   const list=hoursFiltered();
-  const sw=$('#hrsSumWrap'),dw=$('#hrsDetailWrap');
-  if(sw)sw.innerHTML=renderHoursSumTable(list,hoursDim);
+  const hw=$('#hrsHeadcountWrap'),dw=$('#hrsDetailWrap');
+  if(hw)hw.innerHTML=renderHoursHeadcountTable(list);
   if(dw)dw.innerHTML=renderHoursDetailTable(list);
-  const tag=$('#hoursPanelWrap .hrs-subtitle .tag'); if(tag)tag.textContent=hoursRangeLabel();
 }
 function refreshHoursPanel(){ const w=$('#hoursPanelWrap'); if(w)w.innerHTML=renderHoursPanel(); }
 function exportHours(scope){
@@ -1289,8 +1602,8 @@ function exportHours(scope){
   const allStu=new Set(); list.forEach(o=>o.students.forEach(id=>allStu.add(id)));
   lines.push(['去重后合计',list.reduce((a,o)=>a+o.lessons,0),list.length,allStu.size].map(esc).join(','));
   lines.push('');
-  lines.push(['竞赛名称','上课时间','课时','出勤学生数','课节名称','导师','班级'].map(esc).join(','));
-  list.forEach(o=>lines.push([o.program,o.date+' '+o.time,o.lessons,o.students.size,o.lesson,o.teacher,o.className].map(esc).join(',')));
+  lines.push(['竞赛名称','上课时间','课时','在班人数（上课时）','课节名称','导师','班级'].map(esc).join(','));
+  list.forEach(o=>lines.push([o.program,o.date+' '+o.time,o.lessons,o.headcount,o.lesson,o.teacher,o.className].map(esc).join(',')));
   lines.push(['总共','',list.reduce((a,o)=>a+o.lessons,0),allStu.size,'','',''].map(esc).join(','));
   downloadBlob('\uFEFF'+lines.join('\r\n'),`课时统计_${hoursFrom||'不限'}至${hoursTo||'不限'}_${scope==='all'?'全部':hoursDim==='mentor'?'按导师':'按学管'}_${today()}.csv`,'text/csv;charset=utf-8');
   toast(`已导出 ${list.length} 堂课、${list.reduce((a,o)=>a+o.lessons,0)} 课时`);
@@ -1658,8 +1971,8 @@ function exportPerf(){
   const esc=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
   const L=[];
   L.push([`学管绩效（${perfMgr==='all'?'全部学管':perfMgr} · 本月 · 班课去重）`].map(esc).join(','));
-  L.push(['学管','竞赛名称','上课时间','课时','出勤学生数','课节名称','导师','班级'].map(esc).join(','));
-  list.forEach(o=>L.push([[...o.managers].join(' / '),o.program,o.date+' '+o.time,o.lessons,o.students.size,o.lesson,o.teacher,o.className].map(esc).join(',')));
+  L.push(['学管','竞赛名称','上课时间','课时','在班人数（上课时）','课节名称','导师','班级'].map(esc).join(','));
+  list.forEach(o=>L.push([[...o.managers].join(' / '),o.program,o.date+' '+o.time,o.lessons,o.headcount,o.lesson,o.teacher,o.className].map(esc).join(',')));
   L.push('');L.push(['项目','本月在服务人数','本月新签人数','本月结项人数'].map(esc).join(','));
   prog.forEach(p=>L.push([p.program,p.serving,p.newSign,p.ended].map(esc).join(',')));
   L.push('');L.push(['学管','学生','项目','班级','服务状态','签约日期','结项日期'].map(esc).join(','));
@@ -1916,13 +2229,12 @@ function calGridHTML(lessons){
     const chips=ls.slice(0,3).map(l=>{
       const lessonNo=/第\s*\d+\s*次课/.exec(l.name||'')?.[0]||'';
       const sub=l.isGroup?lessonNo:trim2((l.program||''),7);
-      const tip=[l.label, lessonNo||trim2(l.program||'',10), l.time].filter(Boolean).join(' · ');
-      return `<span class="cal-chip ${l.viewStatus==='已反馈'?'fed':l.viewStatus==='已上课'?'done':'todo'}${l.isGroup?' grp':''}" title="${saEsc(tip)}"><i>${saEsc(String(l.time).split('-')[0]||'')}</i>${saEsc(trim2(l.label,12))}${sub?`<em>${saEsc(sub)}</em>`:''}</span>`;
+      return `<span class="cal-chip ${l.viewStatus==='已反馈'?'fed':l.viewStatus==='已上课'?'done':'todo'}${l.isGroup?' grp':''}" data-ltip="${lessonTipAttr(l)}"><i>${saEsc(String(l.time).split('-')[0]||'')}</i>${saEsc(trim2(l.label,12))}${sub?`<em>${saEsc(sub)}</em>`:''}</span>`;
     }).join('');
     cells.push(`<div class="cal-cell ${ds===today()?'today':''} ${calDay===ds?'sel':''} ${ls.length?'has':''}" data-calday="${ds}">
       <span class="cal-num">${day}${ds===today()?'<i>今</i>':''}</span>
       ${ls.length?`<span class="cal-cnt">${ls.length}</span>`:''}
-      <div class="cal-chips">${chips}${ls.length>3?`<span class="cal-more">+${ls.length-3} 节</span>`:''}</div></div>`);
+      <div class="cal-chips">${chips}${ls.length>3?`<span class="cal-more" data-ltip="${lessonTipAttr(ls.slice(3))}">+${ls.length-3} 节</span>`:''}</div></div>`);
   }
   return cells.join('');
 }
@@ -2432,8 +2744,46 @@ function taskStatus(taskId,sid){ return state.taskProgress?.[taskId]?.[sid]||'to
 function setTaskStatus(taskId,sid,st){ state.taskProgress=state.taskProgress||{}; state.taskProgress[taskId]=state.taskProgress[taskId]||{}; state.taskProgress[taskId][sid]=st; save(); }
 const ST_LABEL={todo:'未开始',doing:'进行中',done:'已完成'};
 function taskDueText(t){ const du=daysUntil(t.due); return du<0?`<span class="due-soon">逾期 ${Math.abs(du)} 天</span>`:du===0?'<span class="due-soon">今天截止</span>':`<span class="due-ok">剩 ${du} 天 · ${fmtDate(t.due)}</span>`; }
+/* V33：一级口径 = 考培(exam) / 项目(project) / 其他(subject 与未分类)；二级分类按 compCat().l2 */
+function compBizKey(c){
+  const k=compCat(c).cat;
+  return k==='exam'?'exam':k==='project'?'project':'other';
+}
+const COMP_BIZ_OPTS=[['all','全部'],['exam','考培'],['project','项目'],['other','其他']];
+function compL2List(){
+  const q=compQ.trim().toLowerCase(), set=new Set();
+  (state.competitions||[]).forEach(c=>{
+    if(compFilter!=='all'&&c.status!==compFilter)return;
+    if(q&&!(c.name+c.program).toLowerCase().includes(q))return;
+    if(compBiz!=='all'&&compBizKey(c)!==compBiz)return;
+    const l2=compCat(c).l2||'';
+    if(l2&&l2!=='-'&&l2!=='待补充')set.add(l2);
+  });
+  return [...set].sort((a,b)=>a.localeCompare(b,'zh-CN'));
+}
+function compCatSelectorsHTML(){
+  const l2s=compL2List();
+  if(compL2!=='all'&&!l2s.includes(compL2))compL2='all';   /* 一级/上架口径变化后自动回落到全部 */
+  const ico='<svg class="cf-sel-ico" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg>';
+  const caret='<svg class="cf-sel-caret" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>';
+  const wrap=(sel,on)=>`<span class="cf-sel-wrap${on?' on':''}">${ico}${sel}${caret}</span>`;
+  const biz=wrap(`<select class="cf-sel" id="compBizSel">${COMP_BIZ_OPTS.map(([k,l])=>`<option value="${k}" ${compBiz===k?'selected':''}>${l}</option>`).join('')}</select>`,compBiz!=='all');
+  const l2=wrap(`<select class="cf-sel" id="compL2Sel"><option value="all">全部二级分类</option>${l2s.map(v=>`<option value="${saEsc(v)}" ${compL2===v?'selected':''}>${saEsc(v)}</option>`).join('')}</select>`,compL2!=='all');
+  return biz+l2;
+}
 function visibleComps(){
-  return (state.competitions||[]).filter(c=>(compFilter==='all'||c.status===compFilter)&&(!compQ||(c.name+c.program).toLowerCase().includes(compQ.toLowerCase())));
+  const order=window.COMP_CAT_ORDER||[];
+  return (state.competitions||[])
+    .map((c,i)=>({c,i}))
+    .filter(({c})=>(compFilter==='all'||c.status===compFilter)
+      &&(compBiz==='all'||compBizKey(c)===compBiz)
+      &&(compL2==='all'||(compCat(c).l2||'-')===compL2)
+      &&(!compQ||(c.name+c.program).toLowerCase().includes(compQ.toLowerCase())))
+    .sort((a,b)=>{
+      const ga=order.indexOf(a.c.catGroup||''), gb=order.indexOf(b.c.catGroup||'');
+      const ka=ga<0?9999:ga, kb=gb<0?9999:gb;
+      return ka-kb||a.i-b.i;   /* 同类相邻，类内保持原有顺序 */
+    }).map(x=>x.c);
 }
 function compStats(c){
   const stus=studentsOfProgram(c.program);
@@ -2489,7 +2839,7 @@ function raceFocusTasks(comp){
   if(!comp) return [];
   const assign=studentsOfProgram(comp.program);
   const out=[];
-  (comp.nodes||[]).forEach(n=>{
+  (comp.nodes||[]).filter(n=>n.date).forEach(n=>{
     const nid='NODE_'+comp.id+'_'+n.n;
     out.push(mkTask(nid,'race',n.n,'赛事节点 · '+comp.name,n.date,assign,null,comp));
   });
@@ -2570,24 +2920,43 @@ function renderEvents(){
 /* ============ 顶层视图一：赛事解读（节点时间线 + 官网 + 规则 + 话术） ============ */
 function renderDecodeModule(){
   const vcs=visibleComps();
-  if(!activeComp||!compById(activeComp)) activeComp=vcs[0]?.id||(state.competitions||[])[0]?.id;
+  if(!activeComp||!compById(activeComp)||!vcs.some(c=>c.id===activeComp)) activeComp=vcs[0]?.id||null;
   const comp=compById(activeComp);
-  if(!comp) return `<div class="card ev2-card" style="padding:30px;text-align:center;margin-top:14px">
-    <div style="color:var(--ink3);font-size:13px;margin-bottom:14px">还没有赛事，先新建一个开始整理解读资料</div>
-    <button class="btn btn-primary" id="btnAddComp">+ 新建赛事</button></div>`;
+  /* V34：工具栏恒常渲染 —— 筛选结果为空时下拉仍可见，避免「选了其他就全消失且切不回来」 */
+  const compChips=vcs.map(c=>`<div class="ev-card ${c.id===activeComp?'active':''}" data-comp="${c.id}">
+    <div class="ev2-chip-top"><span class="ev2-chip-name">${c.name}</span>${c.status==='off'?'<span class="ev2-off">未上架</span>':''}</div>
+    <div class="ev2-chip-sub"><span class="tag sm ${compCat(c).cat==='project'?'green':'blue'}">${compCat(c).l2}</span><span>${(c.scripts||[]).length} 条话术</span></div>
+    <div class="ev2-chip-ops"><button data-renamecomp="${c.id}" title="重命名赛事">重命名</button><button data-togglecomp="${c.id}">${c.status==='off'?'上架':'下架'}</button><button data-delcomp="${c.id}">删除</button></div>
+  </div>`).join('')||'<div class="ev2-empty">无匹配赛事</div>';
+  const pickerHTML=`
+  <div class="card ev2-picker" style="margin-top:14px">
+    <div class="ev2-picker-bar">
+      <div class="seg mini" id="compFilters">${[['on','已上架'],['off','已下架'],['all','全部']].map(([k,lb])=>`<button data-cf="${k}" class="${compFilter===k?'active':''}">${lb}</button>`).join('')}</div>
+      ${compCatSelectorsHTML()}
+      <input id="compSearch" class="mini-input" value="${compQ.replace(/"/g,'&quot;')}" placeholder="搜索赛事 / 竞赛线">
+      <span class="ev2-count">${vcs.length} 项赛事</span>
+      <span class="ev2-picker-actions"><button class="btn btn-ghost btn-sm" id="btnScoreLine">往年分数线</button><button class="btn btn-primary btn-sm" id="btnAddComp">+ 新建赛事</button></span>
+    </div>
+    <div class="ev2-chips">${compChips}</div>
+  </div>`;
+  if(!comp) return pickerHTML+`<div class="card ev2-card" style="padding:30px;text-align:center;margin-top:14px">
+    ${(state.competitions||[]).length?`<div style="color:var(--ink3);font-size:13px;margin-bottom:12px">无匹配赛事</div><button class="btn btn-ghost btn-sm" id="btnCompReset">清除筛选</button>`
+      :`<div style="color:var(--ink3);font-size:13px;margin-bottom:14px">还没有赛事，先新建一个开始整理解读资料</div><button class="btn btn-primary" id="btnAddComp">+ 新建赛事</button>`}</div>`;
   const ci=compCat(comp);
   /* V21：官网网址支持多个国家/地区，兼容老的单条 website */
   const siteList=(Array.isArray(comp.websites)&&comp.websites.length)?comp.websites:(comp.website?[{label:'官网',url:comp.website}]:[]);
   const fileList=Array.isArray(comp.files)?comp.files:[];   // V25：赛事手册 / 图片附件
   /* 节点时间线（沿用赛事节点展示） */
   const nodeHTML=comp.nodes.map((n,i)=>{
-    const done=n.done, cur=!done&&(i===0||comp.nodes[i-1].done), over=!done&&isPast(n.date), du=daysUntil(n.date);
-    /* V24：赛事节点是里程碑，日期过去不写「逾期」（只显示日期） */
-    const dateTxt=`${n.date.slice(5).replace('-','/')}${du<0?'':du===0?' · 今天':' · 剩'+du+'天'}`;
+    const done=n.done, cur=!!n.date&&!done&&(i===0||comp.nodes[i-1].done), over=!done&&isPast(n.date), du=daysUntil(n.date);
+    /* V29c：DDL 显示完整日期；官网未公布日期的节点给「补 DDL」入口，点开直接编辑 */
+    const dateTxt=n.date
+      ? `${n.date}${du<0?'':du===0?' · 今天':' · 剩'+du+'天'}`
+      : `<button class="ev2-ico" style="width:auto;padding:0 7px;font-size:10.5px;color:var(--brand);font-weight:600" data-nodeedit="${i}" title="${saEsc(n.reason||'填写该赛区的 DDL 时间')}">补 DDL</button>`;
     return `<div class="ev2-node ${done?'done':cur?'cur':over?'over':''}">
       <div class="ev2-node-dot">${done?'<svg viewBox="0 0 24 24"><path d="M5 13l5 5L19 7"/></svg>':''}</div>
-      <div class="ev2-node-body"><div class="ev2-node-line"><span class="ev2-node-name">${saEsc(n.n)}${cur?'<span class="ev2-now">当前</span>':''}</span><span class="ev2-node-date">${dateTxt}</span>
-        <span class="ev2-node-ops"><button class="ev2-ico" data-nodeedit="${i}" title="编辑节点">${ICON.edit(13)}</button><button class="ev2-ico danger" data-nodedel="${i}" title="删除节点">✕</button></span></div></div>
+      <div class="ev2-node-body"><div class="ev2-node-line"><span class="ev2-node-name">${saEsc(n.n)}${cur?'<span class="ev2-now">当前</span>':''}</span><span class="ev2-node-date" title="${saEsc(nodeSrcTip(n))}">${dateTxt}</span>
+        <span class="ev2-node-ops"><button class="ev2-ico" data-nodeedit="${i}" title="编辑节点（可改名称与 DDL 时间）">${ICON.edit(13)}</button><button class="ev2-ico danger" data-nodedel="${i}" title="删除节点">✕</button></span></div></div>
     </div>`;
   }).join('')||'<div class="ev2-empty">暂无节点，点右上「+ 节点」添加</div>';
   /* 话术：按类型分组 */
@@ -2599,31 +2968,17 @@ function renderDecodeModule(){
     <div class="scr-head"><b>${saEsc(s.title)}</b><span class="scr-tools"><button class="ev2-ico" data-editscript="${s.id}" title="编辑">${ICON.edit(13)}</button><button class="ev2-ico danger" data-delscript="${s.id}" title="删除">✕</button></span></div>
     <p>${saEsc(s.content)}</p></div>`).join('')||'<div class="ev2-empty">该类型下暂无话术，点「+ 新增话术」添加</div>';
   const typeChips=types.map(t=>`<button class="scr-type ${scriptType===t?'active':''}" data-scripttype="${saEsc(t)}">${saEsc(t)}<span>${scripts.filter(s=>s.type===t).length}</span></button>`).join('');
-  const compChips=vcs.map(c=>`<div class="ev-card ${c.id===activeComp?'active':''}" data-comp="${c.id}">
-    <div class="ev2-chip-top"><span class="ev2-chip-name">${c.name}</span>${c.status==='off'?'<span class="ev2-off">未上架</span>':''}</div>
-    <div class="ev2-chip-sub"><span class="tag sm ${compCat(c).cat==='project'?'green':'blue'}">${compCat(c).l2}</span><span>${(c.scripts||[]).length} 条话术</span></div>
-    <div class="ev2-chip-ops"><button data-renamecomp="${c.id}" title="重命名赛事">重命名</button><button data-togglecomp="${c.id}">${c.status==='off'?'上架':'下架'}</button><button data-delcomp="${c.id}">删除</button></div>
-  </div>`).join('')||'<div class="ev2-empty">无匹配赛事</div>';
 
-  return `
-  <div class="card ev2-picker" style="margin-top:14px">
-    <div class="ev2-picker-bar">
-      <div class="seg mini" id="compFilters">${[['on','已上架'],['off','已下架'],['all','全部']].map(([k,lb])=>`<button data-cf="${k}" class="${compFilter===k?'active':''}">${lb}</button>`).join('')}</div>
-      <input id="compSearch" class="mini-input" value="${compQ.replace(/"/g,'&quot;')}" placeholder="搜索赛事 / 竞赛线">
-      <span class="ev2-count">${vcs.length} 项赛事</span>
-      <span class="ev2-picker-actions"><button class="btn btn-ghost btn-sm" id="btnScoreLine">往年分数线</button><button class="btn btn-primary btn-sm" id="btnAddComp">+ 新建赛事</button></span>
-    </div>
-    <div class="ev2-chips">${compChips}</div>
-  </div>
+  return `${pickerHTML}
   <div class="ev2-workbench" style="margin-top:14px">
     <div class="ev2-wb-head"><div class="ev2-wb-title"><span class="ev2-wb-name" data-renamecomp="${comp.id}" title="点击重命名赛事" style="cursor:pointer">${comp.name}</span><span class="tag ${ci.cat==='project'?'green':'blue'}">${ci.l1} / ${ci.l2}</span>${comp.status==='off'?'<span class="ev2-off">未上架</span>':''}</div>
-      <span class="ev2-picker-actions"><button class="btn btn-ghost btn-sm" id="btnCompInfo">编辑资料与附件</button><button class="btn btn-ghost btn-sm" id="btnAddNode">+ 节点</button></span></div>
+      <span class="ev2-picker-actions"><button class="btn btn-ghost btn-sm" id="btnCompInfo">编辑资料与附件</button><button class="btn btn-ghost btn-sm" id="btnDataGaps">数据缺口 ${compDataGaps().length}</button><button class="btn btn-ghost btn-sm" id="btnSyncNodes">同步官方节点</button><button class="btn btn-ghost btn-sm" id="btnAddNode">+ 节点</button></span></div>
     <div class="grid g2 ev2-cols">
       <div class="ev2-panel"><div class="sec-head"><div class="sec-title">节点时间线</div><span class="tag soft">${comp.nodes.length} 个节点</span></div><div class="ev2-timeline">${nodeHTML}</div></div>
       <div class="ev2-panel decode-info">
         <div class="info-row"><span class="info-k">官网网址 ${siteList.length>1?`<span class="ci-web-count">${siteList.length} 个国家/地区</span>`:''}</span>
           ${siteList.length?`<div class="info-v ci-web-show">${siteList.map(w=>`<a class="ci-web-link" href="${saEsc(w.url)}" target="_blank" rel="noopener"><span class="ci-web-tag">${saEsc(w.label||'官网')}</span><span class="ci-web-url-txt">${saEsc(w.url)}</span>${ICON.link(13)}</a>`).join('')}</div>`:'<span class="info-v muted">未填写，点右上编辑</span>'}</div>
-        <div class="info-row"><span class="info-k">赛事规则</span><div class="info-v rules">${comp.rules?saEsc(comp.rules):'<span class="muted">未填写，点右上编辑</span>'}</div></div>
+        <div class="info-row"><span class="info-k">赛事规则</span><div class="info-v rules">${comp.rules?saEsc(comp.rules):'<span class="muted">未填写，点右上编辑</span>'}${comp.rulesSrc?`<span class="tag sm soft" style="margin-left:6px" title="${saEsc(comp.rulesNote||'')}">${({official:'官方规则要点',summary:'资料整理 · 待复核',pending:'待确认'})[comp.rulesSrc]||comp.rulesSrc}</span>`:''}</div></div>
         <div class="info-row"><span class="info-k">赛事手册 / 图片 ${fileList.length?`<span class="ci-web-count">${fileList.length} 个</span>`:''}</span>
           <div class="info-v ci-file-show">${fileList.length?fileList.map(f=>`<a class="ci-web-link" ${f.url?`href="${f.url}" target="_blank" rel="noopener"`:'href="#" onclick="return false"'}><span class="ci-web-tag">${saEsc(f.kind||'手册')}</span><span class="ci-web-url-txt">${saEsc(f.name)}</span>${f.url?ICON.link(13):''}</a>`).join(''):'<span class="muted">未上传，点右上「编辑资料与附件」添加</span>'}</div></div>
       </div>
@@ -2800,19 +3155,38 @@ function renderRenewPlaceholder(){
 /* 模块一：赛事任务（赛事选择器 + 时间线 + 任务配置 + 完成统计 + 跟进任务） */
 function renderRaceModule(ranges){
   const vcs=visibleComps();
-  if(!activeComp||!compById(activeComp)) activeComp=vcs[0]?.id||(state.competitions||[])[0]?.id;
+  if(!activeComp||!compById(activeComp)||!vcs.some(c=>c.id===activeComp)) activeComp=vcs[0]?.id||null;
   const comp=compById(activeComp);
-  if(!comp) return `<div class="card ev2-card" style="padding:30px;text-align:center;margin-top:14px">
-    <div style="color:var(--ink3);font-size:13px;margin-bottom:14px">还没有赛事，先新建一个开始配置节点与任务</div>
-    <button class="btn btn-primary" id="btnAddComp">+ 新建赛事</button></div>`;
+  /* V34：工具栏恒常渲染 —— 筛选结果为空时下拉仍可见，避免「选了其他就全消失且切不回来」 */
+  const compChips=vcs.map(c=>{const x=compStats(c),cc=compCat(c);return `<div class="ev-card ${c.id===activeComp?'active':''}" data-comp="${c.id}">
+    <div class="ev2-chip-top"><span class="ev2-chip-name">${c.name}</span>${c.status==='off'?'<span class="ev2-off">未上架</span>':''}</div>
+    <div class="ev2-chip-sub"><span class="tag sm ${cc.cat==='project'?'green':'blue'}">${cc.l2}</span><span>${x.tasks} 任务 · ${x.n} 人</span></div>
+    <div class="ev2-chip-ops"><button data-renamecomp="${c.id}" title="重命名赛事">重命名</button><button data-togglecomp="${c.id}">${c.status==='off'?'上架':'下架'}</button><button data-delcomp="${c.id}">删除</button></div>
+  </div>`;}).join('')||'<div class="ev2-empty">无匹配赛事</div>';
+  const pickerHTML=`
+  <div class="card ev2-picker" style="margin-top:14px">
+    <div class="ev2-picker-bar">
+      <div class="seg mini" id="compFilters">${[['on','已上架'],['off','已下架'],['all','全部']].map(([k,lb])=>`<button data-cf="${k}" class="${compFilter===k?'active':''}">${lb}</button>`).join('')}</div>
+      ${compCatSelectorsHTML()}
+      <input id="compSearch" class="mini-input" value="${compQ.replace(/"/g,'&quot;')}" placeholder="搜索赛事 / 竞赛线">
+      <span class="ev2-count">${vcs.length} 项赛事</span>
+      <span class="ev2-picker-actions"><button class="btn btn-ghost btn-sm" id="btnScoreLine">往年分数线</button><button class="btn btn-primary btn-sm" id="btnAddComp">+ 新建赛事</button></span>
+    </div>
+    <div class="ev2-chips">${compChips}</div>
+  </div>`;
+  if(!comp) return pickerHTML+`<div class="card ev2-card" style="padding:30px;text-align:center;margin-top:14px">
+    ${(state.competitions||[]).length?`<div style="color:var(--ink3);font-size:13px;margin-bottom:12px">无匹配赛事</div><button class="btn btn-ghost btn-sm" id="btnCompReset">清除筛选</button>`
+      :`<div style="color:var(--ink3);font-size:13px;margin-bottom:14px">还没有赛事，先新建一个开始配置节点与任务</div><button class="btn btn-primary" id="btnAddComp">+ 新建赛事</button>`}</div>`;
   const stats=compStats(comp), ci=compCat(comp);
 
   /* V5：日期紧跟节点名、关联任务内联在同一块，避免跨列对照时错行 */
   const nodeHTML=comp.nodes.map((n,i)=>{
-    const done=n.done, cur=!done&&(i===0||comp.nodes[i-1].done), over=!done&&isPast(n.date), du=daysUntil(n.date);
+    const done=n.done, cur=!!n.date&&!done&&(i===0||comp.nodes[i-1].done), over=!done&&isPast(n.date), du=daysUntil(n.date);
     const linked=comp.tasks.filter(t=>t.node===n.n);
-    /* V24：赛事节点是里程碑，日期过去不写「逾期」（只显示日期） */
-    const dateTxt=`${n.date.slice(5).replace('-','/')}${du<0?'':du===0?' · 今天':' · 剩'+du+'天'}`;
+    /* V29c：DDL 显示完整日期 */
+    const dateTxt=n.date
+      ? `${n.date}${du<0?'':du===0?' · 今天':' · 剩'+du+'天'}`
+      : '待填 DDL';
     return `<div class="ev2-node ${done?'done':cur?'cur':over?'over':''}">
       <div class="ev2-node-dot">${done?'<svg viewBox="0 0 24 24"><path d="M5 13l5 5L19 7"/></svg>':''}</div>
       <div class="ev2-node-body">
@@ -2834,28 +3208,13 @@ function renderRaceModule(ranges){
     </div>`;
   }).join('')||'<div class="ev2-empty">暂无任务，点右上「+ 新增任务」添加</div>';
 
-  const compChips=vcs.map(c=>{const x=compStats(c),cc=compCat(c);return `<div class="ev-card ${c.id===activeComp?'active':''}" data-comp="${c.id}">
-    <div class="ev2-chip-top"><span class="ev2-chip-name">${c.name}</span>${c.status==='off'?'<span class="ev2-off">未上架</span>':''}</div>
-    <div class="ev2-chip-sub"><span class="tag sm ${cc.cat==='project'?'green':'blue'}">${cc.l2}</span><span>${x.tasks} 任务 · ${x.n} 人</span></div>
-    <div class="ev2-chip-ops"><button data-renamecomp="${c.id}" title="重命名赛事">重命名</button><button data-togglecomp="${c.id}">${c.status==='off'?'上架':'下架'}</button><button data-delcomp="${c.id}">删除</button></div>
-  </div>`;}).join('')||'<div class="ev2-empty">无匹配赛事</div>';
-
   const mgmtRows=vcs.map(c=>{const x=compStats(c),cc=compCat(c);return `<tr>
     <td><b>${c.name}</b><div class="ev2-sub">${c.program}</div></td>
     <td><span class="tag ${cc.cat==='project'?'green':'blue'}">${cc.l1} / ${cc.l2}</span></td>
     <td>${x.n}</td><td>${x.tasks}</td><td style="color:var(--green);font-weight:600">${x.done}</td><td style="color:var(--red);font-weight:600">${x.undone}</td>
     <td>${rateBar(x.rate)}</td></tr>`;}).join('')||'<tr><td colspan="7" style="text-align:center;color:var(--ink3)">暂无赛事</td></tr>';
 
-  return `
-  <div class="card ev2-picker" style="margin-top:14px">
-    <div class="ev2-picker-bar">
-      <div class="seg mini" id="compFilters">${[['on','已上架'],['off','已下架'],['all','全部']].map(([k,lb])=>`<button data-cf="${k}" class="${compFilter===k?'active':''}">${lb}</button>`).join('')}</div>
-      <input id="compSearch" class="mini-input" value="${compQ.replace(/"/g,'&quot;')}" placeholder="搜索赛事 / 竞赛线">
-      <span class="ev2-count">${vcs.length} 项赛事</span>
-      <span class="ev2-picker-actions"><button class="btn btn-ghost btn-sm" id="btnScoreLine">往年分数线</button><button class="btn btn-primary btn-sm" id="btnAddComp">+ 新建赛事</button></span>
-    </div>
-    <div class="ev2-chips">${compChips}</div>
-  </div>
+  return `${pickerHTML}
   <div class="ev2-workbench">
     <div class="ev2-wb-head">
       <div class="ev2-wb-title"><span class="ev2-wb-name" data-renamecomp="${comp.id}" title="点击重命名赛事" style="cursor:pointer">${comp.name}</span><span class="tag ${ci.cat==='project'?'green':'blue'}">${ci.l1} / ${ci.l2}</span>${comp.status==='off'?'<span class="ev2-off">未上架</span>':''}</div>
@@ -3329,6 +3688,7 @@ function openCompInfo(){
       url:r.querySelector('.ci-web-url').value.trim()})).filter(w=>w.url);
     c.website=c.websites[0]?.url||'';
     c.rules=$('#ciRules').value.trim();
+    c.rulesEdited=true;   /* V30：用户手工规则优先于自动快照，刷新不覆盖 */
     c.files=filesDraft;
     save();closeModal();$('#content').innerHTML=renderEvents();bindPage();toast('赛事资料已保存');
   }}],{wide:true});
@@ -3501,7 +3861,7 @@ function openCompEditor(){
     const id='C'+Date.now(), info=catInfo(prog);
     state.competitions.push({id,name,program:prog,l1:$('#ceL1').value||info.l1,l2:$('#ceL2').value.trim()||info.l2,examDate:date,color:'#5b57e8',status:'on',scoreLines:[],
       website:'',websites:[],rules:'',scripts:[],nodes:[{n:'项目启动',date,done:false}],tasks:[]});
-    activeComp=id; compFilter='on'; compQ=''; save(); closeModal(); $('#content').innerHTML=renderEvents(); bindPage(); toast('赛事已创建并完成自动归类');
+    activeComp=id; compFilter='on'; compQ=''; compBiz='all'; compL2='all'; save(); closeModal(); $('#content').innerHTML=renderEvents(); bindPage(); toast('赛事已创建并完成自动归类');
   }}]);
   const bindDetect=()=>{ const info=catInfo($('#ceProg').value); $('#ceL1').value=info.l1; $('#ceL2').value=info.l2==='待补充'?'':info.l2; $('#ceHint').textContent=`自动识别：${info.l1} / ${info.l2}${info.l1==='未分类'?'（未匹配到规则，请手动填写）':''}`; };
   $('#ceProg').oninput=bindDetect; $('#ceProg').onblur=bindDetect;
@@ -3512,16 +3872,16 @@ function openNodeEditor(idx){
   const n0=editing?comp.nodes[idx]:null;
   openModal((editing?'编辑':'新增')+'时间线节点 · '+comp.name,`<div class="dm-form">
     <div class="field"><label>节点名称 <em>*</em></label><input id="neName" value="${saEsc(n0?.n||'')}" placeholder="如 中期材料提交 / 出分"></div>
-    <div class="field"><label>日期 <em>*</em></label><input type="date" id="neDate" value="${n0?.date||today()}"></div>
+    <div class="field"><label>DDL 日期 <em>*</em></label><input type="date" id="neDate" value="${n0?.date||''}"></div>
     <label class="dm-label"><input type="checkbox" id="neDone" ${n0?.done?'checked':''} style="width:auto;margin-right:6px"> 标记为已完成节点</label>
   </div>`,
   [{t:'取消',cls:'btn-ghost',fn:closeModal},{t:editing?'保存':'添加节点',cls:'btn-primary',fn:()=>{
     const n=$('#neName').value.trim(), d=$('#neDate').value, done=$('#neDone')?.checked||false;
     if(!n){toast('请填写节点名称');return;}
     if(!d){toast('请选择日期');return;}
-    if(editing)Object.assign(n0,{n,date:d,done});
-    else comp.nodes.push({n,date:d,done});
-    comp.nodes.sort((a,b)=>a.date.localeCompare(b.date));
+    if(editing){Object.assign(n0,{n,date:d,done,edited:true});}
+    else comp.nodes.push({n,date:d,done,edited:true});
+    comp.nodes.sort((a,b)=>String(a.date||'9999').localeCompare(String(b.date||'9999')));
     save(); closeModal(); $('#content').innerHTML=renderEvents(); bindPage(); toast(editing?'节点已更新':'节点已添加');
   }}]);
 }
@@ -3705,6 +4065,15 @@ document.addEventListener('click',e=>{
   const mday=e.target.closest('[data-memoday]'); if(mday){const ds=mday.dataset.memoday;memoDay=memoDay===ds?'':ds;$('#content').innerHTML=renderEvents();bindPage();return;}
   const mft=e.target.closest('[data-memofilter]'); if(mft){memoFilter=mft.dataset.memofilter;memoDay='';$('#content').innerHTML=renderEvents();bindPage();return;}
   const bci=e.target.closest('#btnCompInfo'); if(bci){openCompInfo();return;}
+  const bsn=e.target.closest('#btnSyncNodes'); if(bsn){openNodeSync();return;}
+  const bdg=e.target.closest('#btnDataGaps'); if(bdg){openDataGaps();return;}
+  const gf=e.target.closest('[data-gapfilter]'); if(gf){CS_GAP_FILTER=gf.dataset.gapfilter;openDataGaps();return;}
+  const ga=e.target.closest('[data-gapadopt]'); if(ga){csAdoptCandidate(+ga.dataset.gapadopt,ga.dataset.gapdate);return;}
+  const ge=e.target.closest('[data-gapedit],[data-gaprule]'); if(ge){
+    if(ge.dataset.gapedit!=null)csGapEdit(+ge.dataset.gapedit); else csGapRule(ge.dataset.gaprule);
+    return;}
+  const csf=e.target.closest('#csFetch'); if(csf){csOnlineFetch();return;}
+  const nrv=e.target.closest('[data-nodereview]'); if(nrv){csReviewNode(+nrv.dataset.nodereview);return;}
   const bast=e.target.closest('#btnAddScript'); if(bast){openScriptEditor(null);return;}
   const bastt=e.target.closest('#btnAddScriptType'); if(bastt){openScriptType();return;}
   const sct=e.target.closest('[data-scripttype]'); if(sct){scriptType=sct.dataset.scripttype;scriptQ='';$('#content').innerHTML=renderEvents();bindPage();return;}
@@ -3737,7 +4106,8 @@ document.addEventListener('click',e=>{
   /* V5.2 课消：班课一键批量更新 + V8 点名模式 */
   const sab=e.target.closest('[data-sa-bulk]'); if(sab){rollOpenKey='';openBulkConsume();return;}
   const rtg=e.target.closest('[data-roll-toggle]'); if(rtg){toggleRollClass(rtg.dataset.rollToggle);return;}
-  const rpk=e.target.closest('[data-roll-pick]'); if(rpk){pickRollMode(rpk.dataset.rollPick,rpk.dataset.rollStu,rpk.dataset.rollMode);return;}
+  const rpk=e.target.closest('[data-roll-pick]'); if(rpk){pickRollMode(rpk.dataset.rollPick,rpk.dataset.rollStu,rpk.dataset.rollMode,rpk);return;}
+  const rt=e.target.closest('[data-roll-teacher]'); if(rt){pickRollTeacher(rt.dataset.rollTeacher,rt.dataset.rollTname,rt);return;}
   const rsv=e.target.closest('[data-roll-save]'); if(rsv){saveRollClass(rsv.dataset.rollSave);return;}
   const bmode=e.target.closest('[data-bulk-mode]'); if(bmode){bulkConsume(bmode.dataset.bulkKey,bmode.dataset.bulkMode);return;}
   const ball=e.target.closest('[data-bulk-all]'); if(ball){bulkConsumeAll(ball.dataset.bulkAll);return;}
@@ -3749,6 +4119,7 @@ document.addEventListener('click',e=>{
   const hq=e.target.closest('[data-hrs-quick]'); if(hq){const pop=$('#hoursPicker');if(pop&&pop._quickFns){pop._quickFns[+hq.dataset.hrsQuick]();hrsDraftFrom=hoursFrom;hrsDraftTo=hoursTo;hrsPickingStart=true;hrsPickerRender();}return;}
   if(e.target.closest('[data-hrs-done]')){hrsApplyDraft();return;}
   if(!e.target.closest('.hrs-picker-pop')&&!e.target.closest('#btnHoursRange'))hrsPickerClose();
+  const hdb=e.target.closest('[data-hrs-detail]'); if(hdb){openHoursDetailModal(hdb.dataset.hrsDetail);return;}
   const hd=e.target.closest('[data-hdim]'); if(hd){hoursDim=hd.dataset.hdim;refreshHoursPanel();return;}
   const heh=e.target.closest('#btnExportHours'); if(heh){exportHours('filtered');return;}
   const heha=e.target.closest('#btnExportHoursAll'); if(heha){exportHours('all');return;}
@@ -3769,12 +4140,22 @@ document.addEventListener('click',e=>{
     if(kind==='follow'){const f=(state.followUps||[]).find(x=>x.id===id);if(f){f.done=true;logFollowToComm(f);save();}}
     else setTaskStatus(id,sid,'done');
     rerenderSATab();toast('已标记完成');return;}
+  const scm=e.target.closest('[data-sacalmonth]'); if(scm){const v=scm.dataset.sacalmonth;saCalMonthOffset=v==='0'?0:saCalMonthOffset+Number(v);rerenderSATab();return;}
+  const sex=e.target.closest('[data-saexportcal]'); if(sex){exportStudentScheduleXlsx();return;}
   const st=e.target.closest('[data-satab]'); if(st){if(saTab!==st.dataset.satab)saSub='records';saTab=st.dataset.satab;rerenderSATab();return;}
   const ss=e.target.closest('[data-sasub]'); if(ss){saSub=ss.dataset.sasub;rerenderSATab();return;}
   const rr=e.target.closest('#btnRecalcRank'); if(rr){
     let n=0;
     (state.students||[]).forEach(st=>(st.scores||[]).forEach(r=>{const rk=calcScoreRank(st,r);if(rk&&r.rank!==rk){r.rank=rk;n++;}}));
     save();rerenderSATab();toast(n?'排名已按同类型/项目/科目重算 '+n+' 条':'排名已是最新');
+    return;
+  }
+  const hww=e.target.closest('[data-hw-wrong]'); if(hww){
+    const s=state.students.find(x=>x.id===saStudentId); if(!s)return;
+    const f=(s.homeworkFiles||[])[+hww.dataset.hwWrong]; if(!f)return;
+    openWrongWorkbench(s); WR_WB.fromHomework=true;
+    const cached=saFileCache.get(f.url);
+    if(cached)wrIngest([cached],false);
     return;
   }
   const san=e.target.closest('[data-sa-new]'); if(san){saOpenEditor(san.dataset.saNew,null);return;}
@@ -3792,6 +4173,7 @@ document.addEventListener('click',e=>{
     const v=prompt('修改'+labels[f],s[f]||'');
     if(v!=null){s[f]=v.trim();save();openStudent(s.id);toast('已保存');}
     return;}
+  const csa=e.target.closest('[data-sa-absent]'); if(csa){toggleCsAbsent(csa.dataset.saAbsent);return;}
   const sacf=e.target.closest('[data-sa-confirm]'); if(sacf){saConfirmConsume(sacf.dataset.saConfirm);return;}
   const nav=e.target.closest('#nav .nav-item'); if(nav){navigate(nav.dataset.page);return;}
   const md=e.target.closest('[data-module]'); if(md){eventModule=md.dataset.module;$('#content').innerHTML=renderEvents();bindPage();return;}
@@ -3896,20 +4278,40 @@ document.addEventListener('input',e=>{
   }
 });
 /* V26：学生档案通用文件接收（选择 / 拖拽 / 粘贴共用），回填名称/类型/链接 */
+/* 内存缓存本次上传的 File，供「作业记录 → 识别错题」复用，避免二次选择附件 */
+const saFileCache=new Map();
+/* V37：证书保存时把小文件读成 data URL 随档案落盘（避免临时 blob 地址刷新即失效）；
+   超过阈值的文件只登记名称，与系统「较大文件仅登记名称」口径一致 */
+function readSADataUrl(f){
+  return new Promise(res=>{
+    if(!f||!window.FileReader||f.size>200*1024){res('');return;}
+    const rd=new FileReader();
+    rd.onload=()=>res(String(rd.result||''));
+    rd.onerror=()=>res('');
+    rd.readAsDataURL(f);
+  });
+}
 function acceptSAFile(f){
   if(!f)return;
+  const isCert=$('#saUploadDrop')?.dataset.cert==='1';
+  saFileCache.set('pending',f);
   const nameEl=$('[data-saf="name"]'), kindEl=$('[data-saf="kind"]'), urlEl=$('[data-saf="url"]');
   const hint=$('#saUploadHint');
-  if(nameEl&&!nameEl.value)nameEl.value=f.name||('粘贴文件_'+Date.now());
-  if(kindEl){
-    const t=String(f.type||'');
-    kindEl.value=/^image\//.test(t)?(/图片/.test(kindEl.options[1]?.text||'')?'图片':'image'):(/文档/.test(kindEl.options[0]?.text||'')?'文档':'doc');
-  }
-  if(urlEl){
-    const isImg=/^image\//.test(f.type||'');
-    if(isImg&&f.size<=200*1024&&window.FileReader){
-      const rd=new FileReader();rd.onload=()=>{urlEl.value=String(rd.result||'');};rd.readAsDataURL(f);
-    }else urlEl.value='local://'+(f.name||'file');
+  if(isCert){
+    /* V37：项目结果证书 —— 不回填竞赛名称/结果类型，保存时再读取并自动写入「附件」 */
+    saFileCache.set('local://'+(f.name||'cert'),f);
+  }else{
+    if(nameEl&&!nameEl.value)nameEl.value=f.name||('粘贴文件_'+Date.now());
+    if(kindEl){
+      const t=String(f.type||'');
+      kindEl.value=/^image\//.test(t)?(/图片/.test(kindEl.options[1]?.text||'')?'图片':'image'):(/文档/.test(kindEl.options[0]?.text||'')?'文档':'doc');
+    }
+    if(urlEl){
+      const isImg=/^image\//.test(f.type||'');
+      if(isImg&&f.size<=200*1024&&window.FileReader){
+        const rd=new FileReader();rd.onload=()=>{urlEl.value=String(rd.result||'');};rd.readAsDataURL(f);
+      }else urlEl.value='local://'+(f.name||'file');
+    }
   }
   if(hint)hint.innerHTML='<span class="sa-file-ready">✓ 已就绪：'+saEsc(f.name||'粘贴文件')+'（'+Math.round((f.size||0)/1024)+' KB）· 可直接保存</span>';
 }
@@ -3999,6 +4401,9 @@ function bindPage(){
     $$('input[name="pubStar"]').forEach(cb=>cb.onchange=refreshPubScope);
     refreshPubScope();
     $$('#compFilters button').forEach(b=>b.onclick=()=>{compFilter=b.dataset.cf;$('#content').innerHTML=renderEvents();bindPage();});
+    $$('#btnCompReset').forEach(b=>b.onclick=()=>{compBiz='all';compL2='all';compFilter='all';compQ='';$('#content').innerHTML=renderEvents();bindPage();});
+    $$('#compBizSel').forEach(s=>s.onchange=()=>{compBiz=s.value;compL2='all';$('#content').innerHTML=renderEvents();bindPage();});
+    $$('#compL2Sel').forEach(s=>s.onchange=()=>{compL2=s.value;$('#content').innerHTML=renderEvents();bindPage();});
     $$('#evRemRanges button').forEach(b=>b.onclick=()=>{evRange=+b.dataset.evrange;$('#content').innerHTML=renderEvents();bindPage();});
     $$('#taskRanges button').forEach(b=>b.onclick=()=>{taskRange=+b.dataset.taskrange;$('#content').innerHTML=renderEvents();bindPage();});
   }
@@ -4014,11 +4419,11 @@ function bindPage(){
 }
 /* ---------- 学生档案：教务式分区面板（信息头 + 12 标签 + 各面板录入） ---------- */
 const SA_TABS=[
-  ['classes','就读班级'],['schedule','课表'],['tasks','任务清单'],['homework','作业记录'],['consume','课消明细'],
+  ['classes','就读班级'],['schedule','课表'],['tasks','任务清单'],['homework','作业记录'],['wrong','错题本'],['consume','课消明细'],
   ['comm','沟通记录'],['scores','成绩管理'],['files','附件'],['dynamic','学员动态'],
   ['trial','试听记录'],['goods','物品'],['payment','交费记录']
 ];
-let saStudentId=null, saTab='scores', saSub='records';
+let saStudentId=null, saTab='scores', saSub='records', saCalMonthOffset=0;
 function saEsc(v){ return String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 /* V25：示例课按「班级」错开到周一~周五，避免全部挤在同几天（原来每天 20 节）。
    同一个班共用同一个上课日（classIdx 决定星期几），这样班课才能合并成一条、显示班名；
@@ -4086,6 +4491,7 @@ function studentTabContent(s){
     case 'classes': return saClasses(s);
     case 'schedule': return saSchedule(s);
     case 'homework': return saHomework(s);
+    case 'wrong': return saWrongs(s);
     case 'consume': return saConsume(s);
     case 'comm': return saComm(s);
     case 'scores': return saScores(s);
@@ -4152,21 +4558,313 @@ function saClasses(s){
     <div class="sa-note"><b>星级：${autoStar(s)} 星 · 加权 ${ev.total}</b><br>${ev.reasons.map(r=>'· '+r).join('<br>')}</div>
   </div>`;
 }
+function saCalDate(){
+  const d=new Date(); d.setDate(1); d.setMonth(d.getMonth()+saCalMonthOffset);
+  return {y:d.getFullYear(),m:d.getMonth()};
+}
+function saCalLessons(s,y,m){
+  const prefix=`${y}-${String(m+1).padStart(2,'0')}-`;
+  return (s.schedule||[]).filter(c=>String(c.date||'').startsWith(prefix))
+    .sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.time||'').localeCompare(String(b.time||'')));
+}
+function saShortLesson(l){
+  const n=/第\s*\d+\s*次课/.exec(l.name||'');
+  return n?n[0]:trim2(l.name||'课程',12);
+}
+/* 课节悬停详情：明确展示开始/结束时间、第几次课、授课老师、课程与状态。
+   不用原生 title（内嵌预览里几乎不显示且样式不可控），改为跟随鼠标的浮层卡。 */
+function lessonTipFields(l){
+  const tm=String(l.time||'').match(/(\d{1,2}:\d{2})\s*[-~—至]\s*(\d{1,2}:\d{2})/);
+  let wd='';try{wd=['周日','周一','周二','周三','周四','周五','周六'][new Date(l.date+'T00:00:00').getDay()]||'';}catch(err){}
+  return {
+    date:(l.date||'—')+(wd?' '+wd:''),
+    start:tm?tm[1]:(String(l.time||'').trim()||'—'),
+    end:tm?tm[2]:'—',
+    no:/第\s*\d+\s*次课/.exec(l.name||'')?.[0]||'—',
+    course:l.name||l.label||l.className||'课程',
+    teacher:l.teacher||'—',
+    status:l.viewStatus||l.status||'—'
+  };
+}
+function lessonTipAttr(l){
+  const arr=(Array.isArray(l)?l:[l]).map(lessonTipFields);
+  return saEsc(JSON.stringify(arr));
+}
+function lessonTipHTML(list){
+  const row=(k,v,hl)=>`<div class="ltip-row${hl?' ltip-hl':''}"><span>${k}</span><b>${saEsc(v||'—')}</b></div>`;
+  if(list.length===1){
+    const o=list[0];
+    const span=(o.start&&o.start!=='—')?(o.end&&o.end!=='—'?`${o.start} - ${o.end}`:o.start):'—';
+    return `<div class="ltip-head">课节详情</div><div class="ltip-body">`
+      +row('上课日期',o.date)+row('上课时间',span,1)
+      +row('课程 / 班级',o.course)+row('授课老师',o.teacher,1)
+      +row('状态',o.status)+`</div>`;
+  }
+  return `<div class="ltip-head">当天还有 ${list.length} 节课</div><div class="ltip-body">`
+    +list.map(o=>`<div class="ltip-multi"><b>${saEsc(o.start)} - ${saEsc(o.end)}</b><span>${saEsc(o.no)} · ${saEsc(o.teacher)}</span></div>`).join('')
+    +`</div>`;
+}
+let lessonTipEl=null,lessonTipChip=null;
+function showLessonTip(chip){
+  let list;try{list=JSON.parse(chip.getAttribute('data-ltip'));}catch(err){return;}
+  if(!Array.isArray(list)||!list.length)return;
+  if(!lessonTipEl){lessonTipEl=document.createElement('div');lessonTipEl.id='lessonTip';lessonTipEl.className='lesson-tip';document.body.appendChild(lessonTipEl);}
+  if(lessonTipChip!==chip){lessonTipEl.innerHTML=lessonTipHTML(list);lessonTipChip=chip;}
+  lessonTipEl.classList.add('show');
+  const r=chip.getBoundingClientRect(),tw=lessonTipEl.offsetWidth,th=lessonTipEl.offsetHeight;
+  let x=r.right+10,y=r.top;
+  if(x+tw>window.innerWidth-8)x=r.left-tw-10;
+  if(x<8)x=8;
+  if(y+th>window.innerHeight-8)y=window.innerHeight-th-8;
+  if(y<8)y=8;
+  lessonTipEl.style.left=x+'px';lessonTipEl.style.top=y+'px';
+}
+function hideLessonTip(){if(lessonTipEl)lessonTipEl.classList.remove('show');lessonTipChip=null;}
+function lessonTipTarget(e){
+  return e.target&&e.target.closest?e.target.closest('.cal-chip[data-ltip],.cal-more[data-ltip]'):null;
+}
+function overLessonTip(e){
+  if(!lessonTipEl||!lessonTipEl.classList.contains('show'))return false;
+  const r=lessonTipEl.getBoundingClientRect();
+  return e.clientX>=r.left-8&&e.clientX<=r.right+8&&e.clientY>=r.top-8&&e.clientY<=r.bottom+8;
+}
+function lessonTipHover(e){
+  const c=lessonTipTarget(e);
+  if(c)showLessonTip(c);
+  else if(!overLessonTip(e))hideLessonTip();
+}
+document.addEventListener('mouseover',lessonTipHover);
+document.addEventListener('mousemove',lessonTipHover);
 function saSchedule(s){
-  const list=s.schedule||[];
-  const rows=list.map(c=>`<div class="sa-sched-row">
-    <div class="sa-sched-when"><b>${fmtDate(c.date)} ${saEsc(c.week||'')}</b><span>${saEsc(c.time)}</span></div>
-    <div class="sa-sched-main"><div class="sa-sched-name">${saEsc(c.name)}</div><div class="sa-sched-meta">授课：${saEsc(c.teacher)}</div></div>
-    <span class="sa-tag ${c.status==='已完成'?'green':'soft'}">${saEsc(c.status)}</span></div>`).join('')||saEmpty('暂无课表','课表由教务系统同步');
+  const {y,m}=saCalDate(), lessons=saCalLessons(s,y,m);
+  const first=new Date(y,m,1).getDay(), total=new Date(y,m+1,0).getDate();
+  const byDate=new Map();
+  lessons.forEach(l=>{if(!byDate.has(l.date))byDate.set(l.date,[]);byDate.get(l.date).push(l);});
+  const cells=[];
+  for(let i=0;i<first;i++)cells.push('<div class="cal-cell blank"></div>');
+  for(let day=1;day<=total;day++){
+    const ds=`${y}-${String(m+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+    const ls=byDate.get(ds)||[];
+    const chips=ls.slice(0,3).map(l=>`<span class="cal-chip ${l.status==='已完成'?'done':'todo'}" data-ltip="${lessonTipAttr(l)}"><i>${saEsc(String(l.time||'').split('-')[0])}</i>${saEsc(saShortLesson(l))}</span>`).join('');
+    cells.push(`<div class="cal-cell sa-cal-cell ${ds===today()?'today':''} ${ls.length?'has':''}">
+      <span class="cal-num">${day}${ds===today()?'<i>今</i>':''}</span>
+      ${ls.length?`<span class="cal-cnt">${ls.length}</span>`:''}
+      <div class="cal-chips">${chips}${ls.length>3?`<span class="cal-more" data-ltip="${lessonTipAttr(ls.slice(3))}">+${ls.length-3} 节</span>`:''}</div></div>`);
+  }
+  const monthLabel=`${y} 年 ${m+1} 月`;
   return `<div class="sa-block">
-    <div class="sa-block-head"><span class="sa-block-title">近期课表</span>
-      <div class="sa-sched-actions"><span class="sa-tag soft">教务系统同步 · 不可手动编辑</span>
-      <a class="sa-syslink" href="${saEsc(s.timetableLink)}" target="_blank" rel="noopener">${ICON.link(14)} 在教务系统查看/调整课表</a></div></div>
-    ${rows}</div>`;
+    <div class="sa-block-head"><span class="sa-block-title">课表 · ${monthLabel}</span>
+      <div class="sa-sched-actions">
+        <button class="cal-navbtn" data-sacalmonth="-1" title="上个月">‹</button>
+        <button class="cal-navbtn" data-sacalmonth="1" title="下个月">›</button>
+        <button class="btn btn-ghost btn-sm" data-sacalmonth="0">回到本月</button>
+        <button class="btn btn-primary btn-sm" data-saexportcal title="导出美化版 Excel 课表，含开始与结束时间">${ICON.box(13)} 导出课表</button>
+        ${s.timetableLink?`<a class="sa-syslink" href="${saEsc(s.timetableLink)}" target="_blank" rel="noopener">${ICON.link(14)} 教务系统调整</a>`:''}
+      </div></div>
+    <div class="sa-cal-wrap"><div class="cal-week">${['日','一','二','三','四','五','六'].map(x=>`<span>${x}</span>`).join('')}</div><div class="cal-grid">${cells.join('')}</div></div>
+  </div>`;
+}
+/* ===== 纯前端 XLSX 生成器：无外部依赖，导出美化版课表 ===== */
+const XL_NS='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+function xlEsc(v){return String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));}
+function xlCol(n){let s='';for(n++;n>0;n=Math.floor((n-1)/26))s=String.fromCharCode((n-1)%26+65)+s;return s;}
+const XL_CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1);t[n]=c>>>0;}return t;})();
+function xlCrc32(b){let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=XL_CRC[(c^b[i])&0xFF]^(c>>>8);return (c^0xFFFFFFFF)>>>0;}
+function xlZip(files){
+  const enc=new TextEncoder(),parts=[],central=[];let off=0;
+  files.forEach(f=>{
+    const nb=enc.encode(f.name),db=f.data,crc=xlCrc32(db);
+    const lh=new Uint8Array(30+nb.length),lv=new DataView(lh.buffer);
+    lv.setUint32(0,0x04034b50,true);lv.setUint16(4,20,true);lv.setUint16(8,0,true);
+    lv.setUint32(14,crc,true);lv.setUint32(18,db.length,true);lv.setUint32(22,db.length,true);
+    lv.setUint16(26,nb.length,true);lh.set(nb,30);parts.push(lh,db);
+    const cd=new Uint8Array(46+nb.length),cv=new DataView(cd.buffer);
+    cv.setUint32(0,0x02014b50,true);cv.setUint16(4,20,true);cv.setUint16(6,20,true);
+    cv.setUint32(16,crc,true);cv.setUint32(20,db.length,true);cv.setUint32(24,db.length,true);
+    cv.setUint16(28,nb.length,true);cv.setUint32(42,off,true);cd.set(nb,46);
+    central.push(cd);off+=lh.length+db.length;
+  });
+  const cdSize=central.reduce((a,b)=>a+b.length,0),end=new Uint8Array(22),ev=new DataView(end.buffer);
+  ev.setUint32(0,0x06054b50,true);ev.setUint16(8,files.length,true);ev.setUint16(10,files.length,true);
+  ev.setUint32(12,cdSize,true);ev.setUint32(16,off,true);
+  return new Blob([...parts,...central,end],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+const XL_STYLES=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="${XL_NS}">
+<fonts count="8">
+<font><sz val="11"/><name val="Calibri"/></font>
+<font><sz val="11"/><color rgb="FF33524A"/><name val="Microsoft YaHei"/></font>
+<font><b/><sz val="20"/><color rgb="FFFFFFFF"/><name val="Microsoft YaHei"/></font>
+<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Microsoft YaHei"/></font>
+<font><b/><sz val="11"/><color rgb="FF0F6B4D"/><name val="Microsoft YaHei"/></font>
+<font><sz val="10"/><color rgb="FF7A8A82"/><name val="Microsoft YaHei"/></font>
+<font><sz val="11"/><color rgb="FF185FA5"/><name val="Microsoft YaHei"/></font>
+<font><sz val="11"/><color rgb="FF854F0B"/><name val="Microsoft YaHei"/></font>
+</fonts>
+<fills count="8">
+<fill><patternFill patternType="none"/></fill>
+<fill><patternFill patternType="gray125"/></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FF0F6B4D"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFE8F3EC"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFF4F9F6"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFE6F1FB"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFFAEEDA"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFFFFFFF"/><bgColor indexed="64"/></patternFill></fill>
+</fills>
+<borders count="2">
+<border><left/><right/><top/><bottom/><diagonal/></border>
+<border><left style="thin"><color rgb="FFCFE6D8"/></left><right style="thin"><color rgb="FFCFE6D8"/></right><top style="thin"><color rgb="FFCFE6D8"/></top><bottom style="thin"><color rgb="FFCFE6D8"/></bottom><diagonal/></border>
+</borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="12">
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+<xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="5" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="4" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>
+<xf numFmtId="0" fontId="3" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="1" fillId="7" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="1" fillId="7" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>
+<xf numFmtId="0" fontId="7" fillId="6" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="6" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="1" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="1" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>
+<xf numFmtId="0" fontId="5" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+</cellXfs>
+<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`;
+function xlBuildXlsx(sheetName,rows,widths,merges){
+  const cols=widths.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('');
+  const sd=rows.map((r,ri)=>{
+    const n=ri+1;
+    const cs=r.cells.map((c,ci)=>{
+      if(!c)return '';
+      const ref=xlCol(ci)+n,v=c.v==null?'':String(c.v);
+      return c.kind==='num'
+        ?`<c r="${ref}" s="${c.s||0}"><v>${v}</v></c>`
+        :`<c r="${ref}" s="${c.s||0}" t="inlineStr"><is><t xml:space="preserve">${xlEsc(v)}</t></is></c>`;
+    }).join('');
+    return `<row r="${n}"${r.h?` ht="${r.h}" customHeight="1"`:''}>${cs}</row>`;
+  }).join('');
+  const mc=merges.length?`<mergeCells count="${merges.length}">${merges.map(m=>`<mergeCell ref="${m}"/>`).join('')}</mergeCells>`:'';
+  const sheet=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="${XL_NS}"><dimension ref="A1:${xlCol(widths.length-1)}${rows.length}"/><sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews><sheetFormatPr defaultRowHeight="21"/><cols>${cols}</cols><sheetData>${sd}</sheetData>${mc}</worksheet>`;
+  const ct='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>';
+  const rels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>';
+  const wb=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="${XL_NS}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${xlEsc(sheetName)}" sheetId="1" r:id="rId1"/></sheets></workbook>`;
+  const wbr='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>';
+  const enc=new TextEncoder();
+  return xlZip([
+    {name:'[Content_Types].xml',data:enc.encode(ct)},{name:'_rels/.rels',data:enc.encode(rels)},
+    {name:'xl/workbook.xml',data:enc.encode(wb)},{name:'xl/_rels/workbook.xml.rels',data:enc.encode(wbr)},
+    {name:'xl/styles.xml',data:enc.encode(XL_STYLES)},{name:'xl/worksheets/sheet1.xml',data:enc.encode(sheet)}
+  ]);
+}
+/* 导出美化版 Excel：一份文件涵盖全部月份，开始/结束时间独立成列 */
+function exportStudentScheduleXlsx(){
+  const s=state.students.find(x=>x.id===saStudentId);if(!s)return;
+  const all=(s.schedule||[]).slice().sort((a,b)=>
+    String(a.date).localeCompare(String(b.date))||String(a.time||'').localeCompare(String(b.time||'')));
+  if(!all.length){toast('暂无课表可导出');return;}
+  const WEEK=['周日','周一','周二','周三','周四','周五','周六'];
+  const groups=new Map();
+  all.forEach(c=>{const k=String(c.date||'').slice(0,7);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(c);});
+  const rows=[],merges=[],A=(v,st,kind)=>({v,s:st,kind});
+  rows.push({h:44,cells:[A(`${s.name||'学员'} · 课程表`,1)]});merges.push('A1:H1');
+  rows.push({h:26,cells:[A(`${s.className||'—'}    ·    导师 ${s.mentor||s.manager||'—'}    ·    共 ${all.length} 节课`,2)]});merges.push('A2:H2');
+  rows.push({h:10,cells:[]});
+  const heads=['序号','日期','星期','开始时间','结束时间','课程名称','授课教师','状态'];
+  [...groups.entries()].forEach(([ym,list],gi)=>{
+    const [yy,mm]=ym.split('-'),gr=rows.length+1;
+    rows.push({h:28,cells:[A(`${yy} 年 ${Number(mm)} 月  ·  共 ${list.length} 节`,3)]});merges.push(`A${gr}:H${gr}`);
+    rows.push({h:26,cells:heads.map(h=>A(h,4))});
+    list.forEach((c,i)=>{
+      const tm=String(c.time||'').match(/(\d{1,2}:\d{2})\s*[-~—至]\s*(\d{1,2}:\d{2})/);
+      const start=tm?tm[1]:String(c.time||'').trim(),end=tm?tm[2]:'—';
+      let wd='';try{wd=WEEK[new Date(c.date+'T00:00:00').getDay()];}catch(err){}
+      const done=c.status==='已完成',alt=(gi+i)%2===1,base=alt?9:5,baseL=alt?10:6;
+      rows.push({h:24,cells:[
+        A(String(i+1),base,'num'),A(c.date,base),A(wd,base),A(start,base),A(end,base),
+        A(c.name||'',baseL),A(c.teacher||'',base),A(c.status||'',done?7:8)
+      ]});
+    });
+    rows.push({h:10,cells:[]});
+  });
+  const fr=rows.length+1;
+  rows.push({h:24,cells:[A(`学习管理平台 · 学生成长工作台    ·    生成日期 ${today()}`,11)]});merges.push(`A${fr}:H${fr}`);
+  try{
+    const blob=xlBuildXlsx('课程表',rows,[7,15,9,12,12,42,14,12],merges);
+    const url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download=`${s.name||'学员'}_课表.xlsx`;
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);toast('课表已导出为 Excel，可直接发给家长');
+  }catch(err){toast('导出失败：'+err.message);}
+}
+/* 导出课表为高清 PNG：排版面向家长，可直接微信发送 */
+function exportStudentSchedule(){
+  const s=state.students.find(x=>x.id===saStudentId); if(!s)return;
+  const {y,m}=saCalDate(), lessons=saCalLessons(s,y,m);
+  const first=new Date(y,m,1).getDay(), total=new Date(y,m+1,0).getDate();
+  const rows=Math.ceil((first+total)/7);
+  const W=1080,PAD=40,GAP=8,GRID_W=W-PAD*2-32,CELL_W=(GRID_W-GAP*6)/7,CELL_H=128;
+  const headerH=168,weekH=44,gridTop=headerH+34+weekH,gridH=rows*CELL_H+(rows-1)*GAP;
+  const legendY=gridTop+gridH+22, footerY=legendY+62, H=footerY+74;
+  const S=2, cv=document.createElement('canvas'); cv.width=W*S; cv.height=H*S;
+  const c=cv.getContext('2d'); c.scale(S,S);
+  const FONT='"Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif';
+  const rr=(x,yy,w,h,r)=>{c.beginPath();c.moveTo(x+r,yy);c.arcTo(x+w,yy,x+w,yy+h,r);c.arcTo(x+w,yy+h,x,yy+h,r);c.arcTo(x,yy+h,x,yy,r);c.arcTo(x,yy,x+w,yy,r);c.closePath();};
+  const fit=(t,maxW)=>{t=String(t||'');if(c.measureText(t).width<=maxW)return t;let a=t;while(a.length>1&&c.measureText(a+'…').width>maxW)a=a.slice(0,-1);return a+'…';};
+  c.fillStyle='#f4f7f5'; c.fillRect(0,0,W,H);
+  const g=c.createLinearGradient(0,0,W,headerH); g.addColorStop(0,'#0f6b4d'); g.addColorStop(1,'#14805d');
+  c.fillStyle=g; c.fillRect(0,0,W,headerH);
+  c.fillStyle='rgba(255,255,255,.10)'; c.beginPath(); c.arc(W-110,32,150,0,Math.PI*2); c.fill();
+  c.fillStyle='#fff'; c.font=`700 40px ${FONT}`; c.textAlign='left'; c.fillText('学生课表',PAD,66);
+  c.fillStyle='rgba(255,255,255,.82)'; c.font=`500 22px ${FONT}`; c.fillText(`${y} 年 ${m+1} 月`,PAD,104);
+  c.textAlign='right'; c.font=`700 24px ${FONT}`; c.fillText(s.name||'学员',W-PAD,66);
+  c.fillStyle='rgba(255,255,255,.75)'; c.font=`400 17px ${FONT}`;
+  c.fillText(`${s.className||'—'} · 导师 ${s.mentor||s.manager||'—'}`,W-PAD,100);
+  c.fillStyle='#fff'; c.fillRect(PAD,headerH-4,W-PAD*2,4);
+  c.fillStyle='#fff'; rr(PAD-10,headerH+18,W-(PAD-10)*2,gridH+weekH+108,18); c.fill();
+  c.strokeStyle='#e3ece6'; c.lineWidth=1; c.stroke();
+  c.fillStyle='#5b6b63'; c.font=`600 16px ${FONT}`; c.textAlign='center';
+  ['日','一','二','三','四','五','六'].forEach((x,i)=>c.fillText('周'+x,PAD+11+CELL_W/2+i*(CELL_W+GAP),headerH+34+weekH-12));
+  const byDate=new Map(); lessons.forEach(l=>{if(!byDate.has(l.date))byDate.set(l.date,[]);byDate.get(l.date).push(l);});
+  let idx=0;
+  for(let i=0;i<first;i++)idx++;
+  for(let day=1;day<=total;day++,idx++){
+    const col=idx%7,row=Math.floor(idx/7);
+    const x=PAD+11+col*(CELL_W+GAP), yy=gridTop+row*(CELL_H+GAP);
+    const ds=`${y}-${String(m+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+    const ls=byDate.get(ds)||[], isToday=ds===today();
+    rr(x,yy,CELL_W,CELL_H,10); c.fillStyle=ls.length?'#f7fcf9':'#fff'; c.fill();
+    c.strokeStyle=isToday?'#0f6b4d':(ls.length?'#cfe6d8':'#e8efea'); c.lineWidth=isToday?2:1; c.stroke();
+    c.textAlign='left'; c.fillStyle=isToday?'#0f6b4d':'#33524a'; c.font=`700 18px ${FONT}`; c.fillText(String(day),x+11,yy+25);
+    if(isToday){c.fillStyle='#0f6b4d';c.font=`600 11px ${FONT}`;c.fillText('今',x+36,yy+24);}
+    ls.slice(0,3).forEach((l,j)=>{
+      const cy=yy+36+j*28, done=l.status==='已完成';
+      rr(x+7,cy,CELL_W-14,25,6); c.fillStyle=done?'#faeeda':'#e6f1fb'; c.fill();
+      c.fillStyle=done?'#854f0b':'#185fa5'; c.font=`600 12px ${FONT}`;
+      c.fillText(fit(`${String(l.time||'').split('-')[0]} ${saShortLesson(l)}`,CELL_W-26),x+13,cy+17);
+    });
+    if(ls.length>3){c.fillStyle='#6b7a73';c.font=`500 11px ${FONT}`;c.fillText(`+${ls.length-3} 节`,x+11,yy+CELL_H-8);}
+  }
+  const legend=[['#e6f1fb','#185fa5','待上课'],['#faeeda','#854f0b','已上课'],['#f1efe8','#5f5e5a','已反馈']];
+  c.textAlign='left'; let lx=PAD+12;
+  legend.forEach(([bg,fg,tx])=>{rr(lx,legendY,16,16,5);c.fillStyle=bg;c.fill();c.fillStyle=fg;c.font=`600 14px ${FONT}`;c.fillText(tx,lx+23,legendY+13);lx+=c.measureText(tx).width+70;});
+  c.fillStyle='#7a8a82'; c.font=`400 13px ${FONT}`;
+  c.fillText(`学习管理平台 · 学生成长工作台    ·    共 ${lessons.length} 节课`,PAD+12,footerY);
+  c.textAlign='right'; c.fillText('生成日期 '+today(),W-PAD-12,footerY);
+  try{
+    cv.toBlob(blob=>{
+      if(!blob){toast('导出失败');return;}
+      const url=URL.createObjectURL(blob), a=document.createElement('a');
+      a.href=url; a.download=`${s.name||'学员'}_${y}年${m+1}月课表.png`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),1000); toast('课表已导出，可直接发给家长');
+    },'image/png');
+  }catch(err){toast('导出失败：'+err.message);}
 }
 function saHomework(s){
   const fs=s.homeworkFiles||[];
-  const rows=fs.map((f,i)=>`<tr><td><b>${saEsc(f.name)}</b></td><td>${saEsc(f.topic||'综合')}</td><td>${f.kind==='image'?'图片':'文档'}</td><td>${fmtDate(f.date)}</td><td class="sa-eval">${f.eval?saEsc(f.eval):'<span style="color:var(--ink3)">—</span>'}</td><td>${f.kind==='image'?'<span class="sa-tag green">已提交</span>':`<a class="sa-link" href="${saEsc(f.url||'#')}" target="_blank" rel="noopener">在线查看</a>`}</td><td>${saRowBtns('homework',i)}</td></tr>`).join('');
+  const rows=fs.map((f,i)=>`<tr><td><b>${saEsc(f.name)}</b></td><td>${saEsc(f.topic||'综合')}</td><td>${f.kind==='image'?'图片':'文档'}</td><td>${fmtDate(f.date)}</td><td class="sa-eval">${f.eval?saEsc(f.eval):'<span style="color:var(--ink3)">—</span>'}</td><td>${f.kind==='image'?'<span class="sa-tag green">已提交</span>':`<a class="sa-link" href="${saEsc(f.url||'#')}" target="_blank" rel="noopener">在线查看</a>`}</td><td><button class="btn btn-ghost btn-sm" data-hw-wrong="${i}">识别错题</button>${saRowBtns('homework',i)}</td></tr>`).join('');
   return `<div class="sa-block"><div class="sa-block-head"><span class="sa-block-title">作业记录</span><span class="sa-tag soft">按时 ${hwRate(s)}%</span>${saAddBtn('homework','上传作业')}</div>
     ${rows?`<div class="sa-table-wrap"><table class="sa-table"><thead><tr><th>作业文件</th><th>主题</th><th>类型</th><th>提交日期</th><th>作业评价 / 备注</th><th>查看</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div>`:saEmpty('还没有作业记录')}
     ${s.nextHomework?`<div class="sa-note"><b>下次课作业：</b>${saEsc(s.nextHomework)}</div>`:''}</div>`;
@@ -4185,14 +4883,15 @@ const CONSUME_MODES={
   absentDeduct:{label:'未出勤(扣课时)',deduct:true},
   absentFree:{label:'未出勤(不扣课时)',deduct:false}
 };
-function applyConsume(s,c,mode){
+function applyConsume(s,c,mode,teacher){
   const m=CONSUME_MODES[mode]||CONSUME_MODES.present;
   s.consume=s.consume||[];
   if(s.consume.some(r=>r.scheduleId===c.id))return false;
   s.consume.push({date:c.date,time:c.time,lesson:c.name,lessons:String(m.deduct?scheduleHours(c.time):0),
-    teacher:c.teacher||s.mentor||s.manager,note:c.name,scheduleId:c.id,
+    teacher:teacher||c.teacher||s.mentor||s.manager,note:c.name,scheduleId:c.id,
     attendance:m.label,status:m.label,source:'课表自动匹配'});
   c.attendance=m.label;   // 回写课次出勤，课时统计据此计算实到人数
+  if(teacher)c.teacher=teacher;   // 点名选定的本节课授课老师
   return true;
 }
 function saConfirmConsume(arg){
@@ -4217,24 +4916,51 @@ function pendingClassGroups(){
   });
   return [...g.values()].sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(a.cls).localeCompare(String(b.cls),'zh-CN'));
 }
+const csAbsentOpen=new Set();
 function modeBtns(scope,key){
-  return Object.entries(CONSUME_MODES).map(([k,m])=>{
-    const attr=scope==='bulk'
-      ? `data-bulk-mode="${k}" data-bulk-key="${saEsc(key)}"`
-      : `data-sa-confirm="${saEsc(key)}|${k}"`;
-    return `<button class="btn ${k==='present'?'btn-primary':'btn-ghost'} btn-sm" ${attr} title="${m.deduct?'计入课消':'不计课消 · 0 课时'}">${m.label}</button>`;
-  }).join('');
+  const b=(mode,lb,primary,sub)=>`<button class="btn ${primary?'btn-primary':'btn-ghost'} btn-sm${sub?' cs-att-sub':''}" data-sa-confirm="${saEsc(key)}|${mode}">${lb}</button>`;
+  let html=b('present','正常出勤',true)+b('late','迟到',false)
+    +`<button class="btn btn-ghost btn-sm" data-sa-absent="${saEsc(key)}">未出勤</button>`;
+  if(csAbsentOpen.has(key))html+=b('absentDeduct','扣课时',false,true)+b('absentFree','不扣课时',false,true);
+  return html;
 }
-/* V8 班课点名：点班级展开该班每个学生姓名，逐个选择 4 种出勤状态后一次性保存 */
+function toggleCsAbsent(id){
+  csAbsentOpen.has(id)?csAbsentOpen.delete(id):csAbsentOpen.add(id);
+  let box=null;
+  $$('.cs-att-btns').forEach(el=>{if(el.dataset.csAtt===String(id))box=el;});
+  if(box)box.innerHTML=modeBtns('sa-confirm',id);
+}
+/* V8 班课点名：展开逐个点名（3 个主状态，未出勤再选扣/不扣课时）；两位老师的班先选本节课授课老师 */
 let rollOpenKey='';                 // 当前展开点名的班课 key
 const rollPick={};                  // { [学生id|班课key]: mode } 临时点名选择，不入库
+const rollAbsentOpen={};            // 未出勤二级选项展开状态
+const rollTeacher={};               // { [班课key]: 本节课授课老师 }
 function rollKey(g,s){ return g.key+'|'+s.id; }
+function rollModeOpts(g,s){
+  const rk=rollKey(g,s), cur=rollPick[rk]||'present', open=!!rollAbsentOpen[rk];
+  const b=(mode,lb,sel,sub)=>`<button class="roll-opt roll-${mode}${sub?' roll-sub':''}${sel?' sel':''}" data-roll-pick="${saEsc(g.key)}" data-roll-stu="${saEsc(s.id)}" data-roll-mode="${mode}">${lb}</button>`;
+  let html=b('present','正常出勤',cur==='present')+b('late','迟到',cur==='late')+b('absent','未出勤',open);
+  if(open)html+=b('absentDeduct','扣课时',cur==='absentDeduct',true)+b('absentFree','不扣课时',cur==='absentFree',true);
+  return html;
+}
+/* 该班课表里出现过的授课老师；最多两位，只有一位时不显示选择 */
+function rollTeacherOptions(g){
+  const set=new Set();
+  (state.students||[]).forEach(st=>{
+    if((st.className||'未分班')!==g.cls)return;
+    (st.schedule||[]).forEach(c=>{if(c.teacher)set.add(String(c.teacher).trim());});
+  });
+  g.items.forEach(({s,c})=>{const t=c.teacher||s.mentor;if(t)set.add(String(t).trim());});
+  return [...set].filter(Boolean).slice(0,2);
+}
+function rollTeacherRow(g){
+  const opts=rollTeacherOptions(g);
+  if(opts.length<2)return '';
+  const cur=rollTeacher[g.key]||'';
+  return `<div class="roll-teacher"><span>授课老师</span><div class="roll-t-opts">${opts.map(t=>`<button class="roll-t-opt ${cur===t?'sel':''}" data-roll-teacher="${saEsc(g.key)}" data-roll-tname="${saEsc(t)}">${saEsc(t)}</button>`).join('')}</div></div>`;
+}
 function openBulkConsume(){
   const groups=pendingClassGroups(), total=groups.reduce((a,g)=>a+g.items.length,0);
-  const modeOpts=(g,s)=>Object.entries(CONSUME_MODES).map(([k,m])=>{
-    const cur=rollPick[rollKey(g,s)]||'present';
-    return `<button class="roll-opt ${cur===k?'sel':''} roll-${k}" data-roll-pick="${saEsc(g.key)}" data-roll-stu="${saEsc(s.id)}" data-roll-mode="${k}" title="${m.deduct?'计入课消':'不计课消 · 0 课时'}">${m.label}</button>`;
-  }).join('');
   const row=g=>{
     const open=rollOpenKey===g.key;
     return `<div class="roll-class ${open?'open':''}">
@@ -4245,12 +4971,12 @@ function openBulkConsume(){
         <span class="tag ${open?'green':'soft'}">${open?'点名中':'点击展开'}</span>
       </div>
       ${open?`<div class="roll-body">
-        <div class="roll-tip">逐个学生点名：同一班可有人正常出勤、有人迟到、有人未出勤，<b>分别选择后统一保存</b>；未改动的学生默认按「正常出勤」。</div>
-        <div class="roll-legend">${Object.entries(CONSUME_MODES).map(([k,m])=>`<span class="roll-lg roll-${k}">${m.label}${m.deduct?' · 扣课时':' · 0 课时'}</span>`).join('')}</div>
+        ${rollTeacherRow(g)}
+        <div class="roll-legend">${[['present','正常出勤'],['late','迟到'],['absent','未出勤']].map(([k,lb])=>`<span class="roll-lg roll-${k}">${lb}</span>`).join('')}</div>
         <div class="roll-students">${g.items.map(({s})=>{
           const cur=rollPick[rollKey(g,s)]||'present';
           return `<div class="roll-stu"><div class="roll-stu-name"><b>${saEsc(s.name)}</b><span>${saEsc(s.program)} · ${saEsc(s.manager||'—')}</span></div>
-            <div class="roll-opts">${modeOpts(g,s)}</div>
+            <div class="roll-opts">${rollModeOpts(g,s)}</div>
             <span class="roll-cur">${saEsc((CONSUME_MODES[cur]||CONSUME_MODES.present).label)}</span></div>`;
         }).join('')}</div>
         <div class="roll-save"><button class="btn btn-primary btn-sm" data-roll-save="${saEsc(g.key)}">保存本班点名（${g.items.length} 人）</button>
@@ -4271,24 +4997,35 @@ function toggleRollClass(key){
   rollOpenKey=rollOpenKey===key?'':key;
   openBulkConsume();
 }
-function pickRollMode(key,sid,mode){
-  if(!CONSUME_MODES[mode])return;
-  rollPick[key+'|'+sid]=mode;
-  const box=$('#modalBody'); if(!box)return;
-  let row=null;
-  box.querySelectorAll('[data-roll-pick]').forEach(b=>{
-    if(b.dataset.rollPick!==key||b.dataset.rollStu!==sid)return;
-    b.classList.toggle('sel',b.dataset.rollMode===mode);
-    row=b.closest('.roll-stu');
-  });
-  if(row){const c=row.querySelector('.roll-cur');if(c)c.textContent=CONSUME_MODES[mode].label;}
+function pickRollTeacher(key,name,el){
+  rollTeacher[key]=name;
+  const row=el&&el.closest('.roll-teacher'); if(!row)return;
+  row.querySelectorAll('.roll-t-opt').forEach(b=>b.classList.toggle('sel',b.dataset.rollTname===name));
+}
+function pickRollMode(key,sid,mode,el){
+  const rk=key+'|'+sid;
+  if(mode==='absent'){rollPick[rk]='absentDeduct';rollAbsentOpen[rk]=true;}
+  else if(CONSUME_MODES[mode]){rollPick[rk]=mode;delete rollAbsentOpen[rk];}
+  else return;
+  const row=el&&el.closest('.roll-stu'); if(!row)return;
+  const g=pendingClassGroups().find(x=>x.key===key), item=g&&g.items.find(x=>x.s.id===sid);
+  const opts=row.querySelector('.roll-opts');
+  if(opts&&g&&item)opts.innerHTML=rollModeOpts(g,item.s);
+  const c=row.querySelector('.roll-cur');
+  if(c)c.textContent=CONSUME_MODES[rollPick[rk]].label;
 }
 function saveRollClass(key){
   const g=pendingClassGroups().find(x=>x.key===key); if(!g){toast('该班课已全部核销');return;}
+  let teacher='';
+  if(rollTeacherOptions(g).length>=2){
+    teacher=rollTeacher[key]||'';
+    if(!teacher){toast('请先选择本节课授课老师');return;}
+  }
   let n=0;
-  g.items.forEach(({s,c})=>{ if(applyConsume(s,c,rollPick[rollKey(g,s)]||'present'))n++; });
+  g.items.forEach(({s,c})=>{ if(applyConsume(s,c,rollPick[rollKey(g,s)]||'present',teacher||undefined))n++; });
   if(n)save();
-  g.items.forEach(({s})=>{delete rollPick[rollKey(g,s)];});
+  g.items.forEach(({s})=>{const rk=rollKey(g,s);delete rollPick[rk];delete rollAbsentOpen[rk];});
+  delete rollTeacher[key];
   rollOpenKey='';
   refreshHoursIfOpen();openBulkConsume();
   toast(`已保存 ${n} 人点名结果（按各自出勤状态登记课消）`);
@@ -4309,10 +5046,18 @@ function bulkConsume(key,mode){
   toast(`已批量登记 ${n} 人次：${(CONSUME_MODES[mode]||CONSUME_MODES.present).label}`);
 }
 function bulkConsumeAll(mode){
-  let n=0; pendingClassGroups().forEach(g=>g.items.forEach(({s,c})=>{if(applyConsume(s,c,mode))n++;}));
+  let n=0,skipped=0;
+  pendingClassGroups().forEach(g=>{
+    let teacher='';
+    if(rollTeacherOptions(g).length>=2){
+      teacher=rollTeacher[g.key]||'';
+      if(!teacher){skipped+=g.items.length;return;}
+    }
+    g.items.forEach(({s,c})=>{if(applyConsume(s,c,mode,teacher||undefined))n++;});
+  });
   if(n)save();
   refreshHoursIfOpen();openBulkConsume();
-  toast(`已一键更新 ${n} 人次为「${(CONSUME_MODES[mode]||CONSUME_MODES.present).label}」`);
+  toast(`已一键更新 ${n} 人次为「${(CONSUME_MODES[mode]||CONSUME_MODES.present).label}」`+(skipped?`；${skipped} 人次需先在点名里选择授课老师`:''));
 }
 function saConsume(s){
   const cp=courseProgress(s),used=cp.done,left=cp.total-cp.done;
@@ -4323,7 +5068,7 @@ function saConsume(s){
       <div class="cs-when"><b>${fmtDate(c.date)} ${saEsc(c.week||'')}</b><span>${saEsc(c.time)}</span></div>
       <div class="cs-main"><div class="cs-lesson">${saEsc(c.name)}</div>
         <div class="cs-meta">导师 ${saEsc(c.teacher||s.mentor||'—')} · 自动匹配 ${scheduleHours(c.time)} 课时</div></div>
-      <div class="cs-att-btns">${modeBtns('sa-confirm',c.id)}</div>
+      <div class="cs-att-btns" data-cs-att="${saEsc(c.id)}">${modeBtns('sa-confirm',c.id)}</div>
     </div>`).join('')||'<div class="cs-done-note">课表中已完成的课次均已核销，暂无待确认记录。</div>';
   const rows=rec.map((r,i)=>{
     const att=r.attendance||r.status||'已核销';
@@ -4361,6 +5106,36 @@ function calcScoreRank(s,r){
   const rank=1+[...best.values()].filter(v=>v>score).length;
   return String(rank);
 }
+/* V36：成绩管理顶部的「项目结果」醒目板块 —— 录入项目 / 赛事的获奖、晋级等结果，
+   含级别与团队·个人归属；复用通用录入表单、编辑与删除 */
+const PR_KIND_TONE={'获奖':'award','晋级':'promote','入围':'finalist','完赛':'finish','其他':'other'};
+function saProjectResults(s){
+  const list=s.projectResults||[];
+  const items=list.map((r,i)=>{
+    const tone=PR_KIND_TONE[r.kind]||'other';
+    const meta=[r.owner,r.date?fmtDate(r.date):''].filter(Boolean)
+      .map(x=>`<span>${saEsc(x)}</span>`).join('');
+    return `<div class="sa-result-item">
+      <div class="sa-result-item-head">
+        <span class="sa-result-kind ${tone}">${saEsc(r.kind||'其他')}</span>
+        <span class="sa-result-name">${saEsc(r.name)}</span>
+        <span class="sa-result-item-ops">${saRowBtns('projectResult',i)}</span>
+      </div>
+      <div class="sa-result-award">${saEsc(r.result)}</div>
+      ${meta?`<div class="sa-result-meta">${meta}</div>`:''}
+      ${r.certUrl?`<a class="sa-link sa-result-cert" href="${saEsc(r.certUrl)}" target="_blank" rel="noopener">查看证书</a>`:''}
+      ${r.note?`<div class="sa-result-note">${saEsc(r.note)}</div>`:''}
+    </div>`;
+  }).join('');
+  return `<div class="sa-result-hero">
+    <div class="sa-result-hero-top">
+      <div class="sa-result-ico"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M7 4h10v5a5 5 0 01-10 0V4z"/><path d="M7 6H4v2a3 3 0 003 3M17 6h3v2a3 3 0 01-3 3M12 14v4M8 21h8M9 18h6"/></svg></div>
+      <div class="sa-result-titles"><span class="sa-result-title">项目结果</span><span class="sa-result-count">${list.length} 条</span></div>
+      <button class="sa-result-add" data-sa-new="projectResult">${ICON.plus(16)} 填写项目结果</button>
+    </div>
+    ${list.length?`<div class="sa-result-list">${items}</div>`:'<div class="sa-result-empty">暂无项目结果</div>'}
+  </div>`;
+}
 function saScores(s){
   const list=s.scores||[];
   const scores=list.map(r=>+r.score).filter(n=>!isNaN(n));
@@ -4383,7 +5158,8 @@ function saScores(s){
       </div>`;
   return `<div class="sa-block"><div class="sa-block-head"><span class="sa-block-title">成绩管理</span>
       <div class="sa-subtabs"><button data-sasub="records" class="${saSub==='records'?'active':''}">成绩记录</button><button data-sasub="analysis" class="${saSub==='analysis'?'active':''}">成绩分析</button></div>
-      ${saSub==='records'?`${saAddBtn('score','新增成绩')}<button class="btn btn-ghost btn-sm" id="btnRecalcRank">重算排名</button>`:''}</div>${sub}</div>`;
+      ${saSub==='records'?`${saAddBtn('score','新增成绩')}<button class="btn btn-ghost btn-sm" id="btnRecalcRank">重算排名</button>`:''}</div>
+    ${saProjectResults(s)}${sub}</div>`;
 }
 function saFiles(s){
   const fs=s.files||[];
@@ -4415,10 +5191,11 @@ const SA_FIELDS={
   payment:[['date','交费日期','date',1],['amount','金额','text',1],['item','项目','text'],['method','方式','text'],['note','备注','text']],
   file:[['name','附件名称','text',1],['topic','主题','text'],['kind','类型','select',0,['文档','图片']],['date','日期','date'],['url','链接','text']],
   survey:[['name','问卷名称','text',1],['date','填写日期','date'],['score','结果','text'],['note','备注','text']],
-  trial:[['date','试听日期','date',1],['subject','科目','text'],['teacher','老师','text'],['result','结果','text'],['note','备注','text']]
+  trial:[['date','试听日期','date',1],['subject','科目','text'],['teacher','老师','text'],['result','结果','text'],['note','备注','text']],
+  projectResult:[['name','项目 / 赛事名称','text',1],['result','结果 / 奖项','text',1],['kind','结果类型','select',0,['获奖','晋级','入围','完赛','其他']],['owner','归属','select',0,['个人','团队','待确认']],['date','结果日期','date'],['note','备注','textarea']]
 };
-const SA_ARRAY={class:'classes',score:'scores',homework:'homeworkFiles',consume:'consume',comm:'logs',goods:'goods',payment:'payments',file:'files',survey:'surveys',trial:'trials'};
-const SA_KIND_LABEL={class:'班级',score:'成绩',homework:'作业',consume:'课消',comm:'沟通',goods:'物品',payment:'交费',file:'附件',survey:'问卷',trial:'试听'};
+const SA_ARRAY={class:'classes',score:'scores',homework:'homeworkFiles',consume:'consume',comm:'logs',goods:'goods',payment:'payments',file:'files',survey:'surveys',trial:'trials',projectResult:'projectResults'};
+const SA_KIND_LABEL={class:'班级',score:'成绩',homework:'作业',consume:'课消',comm:'沟通',goods:'物品',payment:'交费',file:'附件',survey:'问卷',trial:'试听',projectResult:'项目结果'};
 /* V5：服务状态可在档案里修改（含签约/结项日期） */
 function openServiceStatusEditor(s){
   if(!s)return;
@@ -4445,14 +5222,17 @@ function saOpenEditor(kind,idx){
   const s=state.students.find(x=>x.id===saStudentId); if(!s)return;
   const defs=SA_FIELDS[kind]; if(!defs)return;
   const list=saRecordList(s,kind), rec=list[idx!=null?+idx:-1]||{};
-  const uploadRow=['homework','file','score'].includes(kind)
-    ? `<div class="sa-form-row full"><span>${kind==='score'?'考试文件 / 截图存档':'上传本地文件'}</span>
-        <label class="sa-upload-drop" id="saUploadDrop">
+  /* V37：项目结果每次打开编辑器都清掉上一次未保存的上传，避免误带文件 */
+  if(kind==='projectResult'){saFileCache.delete('pending');saFileCache.delete('certUrl');}
+  const isCert=kind==='projectResult';
+  const uploadRow=['homework','file','score','projectResult'].includes(kind)
+    ? `<div class="sa-form-row full"><span>${isCert?'证书上传':(kind==='score'?'考试文件 / 截图存档':'上传本地文件')}</span>
+        <label class="sa-upload-drop" id="saUploadDrop"${isCert?' data-cert="1"':''}>
           <input type="file" id="saUploadFile" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.gif,.webp">
           <b>点击选择文件，或拖拽文件到此处，或 Ctrl+V 粘贴截图</b>
-          <small>支持 PDF / Word / 图片；图片 ≤200KB 直接存本地可预览，较大文件仅登记名称</small>
+          <small>${isCert?'支持 PDF / Word / 图片':'支持 PDF / Word / 图片；图片 ≤200KB 直接存本地可预览，较大文件仅登记名称'}</small>
         </label>
-        <small id="saUploadHint" class="sa-upload-hint">${rec.url?'当前已有附件：'+saEsc(rec.url.startsWith('data:')?'内嵌图片':rec.url):''}</small>
+        <small id="saUploadHint" class="sa-upload-hint">${(rec.url||rec.certKey)?'当前已有证书附件':''}</small>
       </div>`
     : '';
   /* V7：沟通类型填写记忆 —— 新增沟通自动带入上次类型，并提供历史类型下拉 */
@@ -4467,6 +5247,7 @@ function saOpenEditor(kind,idx){
     const [k,lb,type,req,opts]=f;
     let val=rec[k]!=null?rec[k]:(type==='date'?today():'');
     if(kind==='comm'&&k==='t'&&idx==null&&!val)val=commMemory[0]||'课后反馈'; /* V7 记忆默认值 */
+    if(kind==='projectResult'&&k==='name'&&idx==null&&!val)val=s.program||''; /* V37：默认带出当前在服务竞赛名称，可手动改 */
     if(kind==='score'&&k==='type')val=shownType;
     if(kind==='score'&&k==='typeOther'&&isCustomType)val=recType;
     if(type==='select')return `<label class="sa-form-row"><span>${lb}</span><select data-saf="${k}"${kind==='score'&&k==='type'?' id="saScoreType"':''}>${opts.map(o=>`<option ${o===val?'selected':''}>${o}</option>`).join('')}</select></label>`;
@@ -4476,10 +5257,8 @@ function saOpenEditor(kind,idx){
     return `<label class="sa-form-row"><span>${lb}${req?' *':''}</span><input data-saf="${k}" type="${type}" value="${saEsc(val)}"${isCommType?' list="saCommTypes" placeholder="可直接输入或从历史类型中选择"':''}></label>`;
   }).join('')+(kind==='comm'?`<datalist id="saCommTypes">${commMemory.map(t=>`<option value="${saEsc(t)}"></option>`).join('')}</datalist>`:'');
   const verb=(kind==='homework'||kind==='file')&&idx==null?'上传':(idx!=null?'编辑':'新增');
-  openModal(verb+(SA_KIND_LABEL[kind]||kind)+' · '+s.name,
-    `<div class="sa-form">${body}</div>`,[
-      {t:'取消',cls:'btn-ghost',fn:closeModal},
-      {t:'保存',cls:'btn-primary',fn:()=>{
+  const doSave=async(alsoWrong)=>{
+        const uploadFile=saFileCache.get('pending');
         const out={...rec}; let ok=true;   // 保留课消等记录的自动匹配字段（二次修改不丢）
         defs.forEach(f=>{
           const [k,lb,type,req]=f, el=$('[data-saf="'+k+'"]'); const v=el?el.value.trim():'';
@@ -4505,11 +5284,38 @@ function saOpenEditor(kind,idx){
         if(kind==='class'&&idx==null){s.classes=s.classes||[{name:s.className,teacher:s.manager,term:'',status:'在读'}];s.classes.push(out);}
         else if(kind==='class'){s.classes[+idx]=out;if(+idx===0)s.className=out.name;}
         else {s[arrKey]=s[arrKey]||[]; if(idx!=null)s[arrKey][+idx]=out; else s[arrKey].push(out);}
+        if(uploadFile&&['homework','file','score'].includes(kind)){
+          saFileCache.set(out.url||('local://'+out.name),uploadFile);
+          saFileCache.delete('pending');
+        }
+        /* V37：证书上传 → 自动写入「附件」，命名 学生姓名-竞赛名称-奖项-年份 */
+        if(kind==='projectResult'&&uploadFile){
+          const year=String(out.date||today()).slice(0,4)||String(new Date().getFullYear());
+          const certName=[s.name,out.name,out.result,year].map(x=>String(x||'').trim()).join('-');
+          const certUrl=await readSADataUrl(uploadFile);
+          const files=s.files||(s.files=[]);
+          if(rec.certKey){const j=files.findIndex(f=>f.certKey===rec.certKey);if(j>=0)files.splice(j,1);} /* 编辑重传替换旧证书，避免堆积 */
+          const certKey=rec.certKey||('cert-'+Date.now()+'-'+Math.random().toString(36).slice(2,7));
+          files.push({name:certName,topic:'项目证书',kind:/^image\//.test(uploadFile.type||'')?'图片':'文档',date:out.date||today(),url:certUrl,fileName:uploadFile.name||'',certKey});
+          out.certKey=certKey;
+          if(certUrl)out.certUrl=certUrl;else delete out.certUrl;
+          saFileCache.delete('pending');
+        }
         save();closeModal();openStudent(s.id);
-        const tabMap={homework:'homework',file:'files',consume:'consume',score:'scores',class:'classes',comm:'comm',goods:'goods',payment:'payment',survey:'survey',trial:'trial'};
+        const tabMap={homework:'homework',file:'files',consume:'consume',score:'scores',class:'classes',comm:'comm',goods:'goods',payment:'payment',survey:'survey',trial:'trial',projectResult:'scores'};
         saTab=tabMap[kind]||'scores';saSub='records';rerenderSATab();toast('已保存');
-      }}
-    ]);
+        if(alsoWrong){
+          if(!uploadFile){toast('请先选择要识别的作业文件');return;}
+          openWrongWorkbench(s);
+          WR_WB.fromHomework=true;
+          wrIngest([uploadFile],false);
+        }
+  };
+  const btns=[{t:'取消',cls:'btn-ghost',fn:closeModal},
+    {t:'保存',cls:(kind==='homework'&&idx==null)?'btn-ghost':'btn-primary',fn:()=>doSave(false)}];
+  if(kind==='homework'&&idx==null)btns.push({t:'保存并识别错题',cls:'btn-primary',fn:()=>doSave(true)});
+  openModal(verb+(SA_KIND_LABEL[kind]||kind)+' · '+s.name,
+    `<div class="sa-form">${body}</div>`,btns);
   /* V26：考试类型选「其他（填空）」才显示自定义输入框 */
   if(kind==='score'){
     const sel=$('#saScoreType'), row=$('#saTypeOtherRow');
@@ -4525,7 +5331,12 @@ function saDeleteRec(kind,idx){
   openModal('确认删除', '<div class="sa-confirm">确定要删除这条记录吗？删除后不可恢复。</div>',[
     {t:'取消',cls:'btn-ghost',fn:closeModal},
     {t:'确认删除',cls:'btn-primary',fn:()=>{
-      if(kind==='class'){(s.classes||[]).splice(+idx,1);}
+      if(kind==='projectResult'){
+        const rec=(s.projectResults||[])[+idx];
+        if(rec&&rec.certKey){const fs=s.files||[];const j=fs.findIndex(f=>f.certKey===rec.certKey);if(j>=0)fs.splice(j,1);}
+        (s.projectResults||[]).splice(+idx,1);
+      }
+      else if(kind==='class'){(s.classes||[]).splice(+idx,1);}
       else (s[arrKey]||[]).splice(+idx,1);
       save();closeModal();openStudent(s.id);toast('已删除');
     }}
@@ -4535,15 +5346,17 @@ function rerenderSATab(){
   const s=state.students.find(x=>x.id===saStudentId); if(!s)return;
   const box=$('#saTabs'); if(box) $$('[data-satab]',box).forEach(b=>b.classList.toggle('active',b.dataset.satab===saTab));
   const c=$('#saContent'); if(c) c.innerHTML=studentTabContent(s);
+  wrHydrate();
 }
 function openStudent(id){
   const s=state.students.find(x=>x.id===id); if(!s)return;
-  saStudentId=id; saTab='scores'; saSub='records';
+  saStudentId=id; saTab='scores'; saSub='records'; saCalMonthOffset=0;
   openModal('学生档案 · '+s.name, studentArchiveHTML(s), [
     {t:'一键下载结项报告（含附件）',cls:'btn-primary',fn:()=>downloadFinalReport(s.id)},
     {t:'查看星级判定',cls:'btn-ghost',fn:()=>{ratingTarget=s.id;closeModal();navigate('rating');}},
     {t:'生成学习报告',cls:'btn-ghost',fn:()=>{closeModal();navigate('reports');setTimeout(()=>{const el=$('#cfgStudent');if(el)el.value=s.id;},0);}}
   ],{wide:true});
+  wrHydrate();
 }
 
 /* ---------- V7：一键下载结项报告（含附件） ----------
@@ -4682,5 +5495,805 @@ function init(){
   $('#btnQuickReport').onclick=()=>navigate('reports');
   $('#modalClose').onclick=closeModal;$('#modalBackdrop').onclick=closeModal;
   navigate('dashboard');
+  setTimeout(()=>{ try{csAutoSync();}catch(e){} },3500);   /* V30：后台低频增量探测，失败只记原因 */
 }
 init();
+
+/* ============================================================
+   V29 赛事官方节点自动同步（内置官方节点库 + 可选在线抓取 → 人工复核）
+   · 视图样式不变：仅在解读页工具栏加一个按钮，节点沿用原时间线渲染
+   · 手动编辑权限完整保留：节点仍可增删改，同步源网址可手工修改
+   ============================================================ */
+let CS_SYNC={cid:'',rows:[]};
+function csSourceOf(comp){
+  if(!comp)return null;
+  return (window.COMP_SOURCES||[]).find(s=>s.name===comp.srcName||s.name===comp.name)||null;
+}
+function csSyncUrls(comp){
+  const list=(comp?.syncMeta?.sources||[]).filter(u=>/^https?:\/\//i.test(u));
+  if(list.length)return list;
+  return (comp?.websites||[]).map(w=>w.url).filter(u=>/^https?:\/\//i.test(u));
+}
+/* 在线抓取：走可读文本代理，规避浏览器跨域；失败静默回退内置节点库 */
+async function csFetchText(url){
+  const prox=[u=>'https://r.jina.ai/'+u,u=>'https://api.allorigins.win/raw?url='+encodeURIComponent(u)];
+  for(const mk of prox){
+    try{
+      const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),8000);
+      const r=await fetch(mk(url),{signal:ctl.signal});clearTimeout(tm);
+      if(r.ok){const t=await r.text();if(t&&t.length>300)return t;}
+    }catch(e){}
+  }
+  return '';
+}
+const CS_MON={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,sept:9,oct:10,nov:11,dec:12,
+  january:1,february:2,march:3,april:4,june:6,july:7,august:8,september:9,october:10,november:11,december:12};
+/* 从官网纯文本中抽出「含日期、且属于节点语义」的行，作为待复核候选 */
+function csExtractDates(text,url){
+  const out=[],seen=new Set();
+  const kw=/\b(date|deadline|registration|exam|time|schedule|result|close|due|opens?)\b|报名|截止|考试|发布|成绩/i;
+  String(text||'').split(/\r?\n/).map(x=>x.replace(/\s+/g,' ').trim())
+    .filter(x=>x.length>3&&x.length<220&&kw.test(x)).forEach(ln=>{
+      let y='',m='',d='';
+      let mt=ln.match(/\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b/);
+      if(mt){y=mt[1];m=mt[2];d=mt[3];}
+      if(!y){
+        mt=ln.match(/\b([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?\s*,?\s*(\d{4})\b/);
+        if(mt&&CS_MON[mt[1].toLowerCase()]){m=CS_MON[mt[1].toLowerCase()];d=mt[2];y=mt[3];}
+      }
+      if(!y){
+        mt=ln.match(/\b(\d{1,2})\s+([A-Za-z]{3,9})\.?\s+(\d{4})\b/);
+        if(mt&&CS_MON[mt[2].toLowerCase()]){d=mt[1];m=CS_MON[mt[2].toLowerCase()];y=mt[3];}
+      }
+      if(!y)return;
+      const iso=`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(iso))return;
+      const label=/deadline|报名|截止/i.test(ln)?'报名截止 / DDL':/result|成绩|出分/i.test(ln)?'成绩公布':'官方节点 / 考试';
+      const name=`${label} · ${ln.slice(0,26)}`;
+      const key=iso+'|'+name; if(seen.has(key))return; seen.add(key);
+      out.push({n:name,date:iso,src:'fetch',note:ln.slice(0,90),url});
+    });
+  return out.slice(0,30);
+}
+function csRowHTML(r,i){
+  const tag=r.src==='verified'?'<span class="tag sm green">官网已核实</span>'
+    :r.src==='fetch'?'<span class="tag sm blue">在线抓取</span>'
+    :'<span class="tag sm amber">待填 DDL</span>';
+  return `<tr data-csrow="${i}" data-src="${saEsc(r.src||'fetch')}">
+    <td style="width:34px"><input type="checkbox" class="cs-pick" ${r.date?'checked':''}></td>
+    <td><input class="form-input cs-name" style="width:100%;min-width:0" value="${saEsc(r.n)}"></td>
+    <td style="width:138px"><input type="date" class="form-input cs-date" value="${saEsc(r.date||'')}"></td>
+    <td style="width:88px">${tag}</td>
+    <td style="font-size:10.5px;color:var(--ink3);max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${saEsc(r.note||r.url||'')}">${saEsc(r.note||r.url||'内置节点库')}</td>
+  </tr>`;
+}
+function openNodeSync(){
+  const comp=compById(activeComp); if(!comp)return;
+  const src=csSourceOf(comp);
+  CS_SYNC={cid:comp.id,rows:(src?src.nodes:[]).map(n=>({
+    n:n.n,date:n.date||'',src:n.src||'pending',zone:n.zone||'',
+    note:n.date?(n.src==='fetch'?'在线抓取 · 待复核':(n.zone+' · 官网核实 DDL'))
+      :(n.reason||(n.zone+' · 待填 DDL')),
+    url:n.site||'',candidates:(n.candidates||[]).map(c=>c.date)
+  }))};
+  const urls=csSyncUrls(comp);
+  const bodyHtml=`<div class="dm-form">
+    <div class="field"><label>抓取源</label>
+      <textarea id="csUrls" class="dm-textarea" rows="2" placeholder="https://...">${saEsc(urls.join('\n'))}</textarea></div>
+    <div style="display:flex;align-items:center;gap:9px;margin:0 0 9px">
+      <button type="button" class="btn btn-ghost btn-sm" id="csFetch">在线抓取官网</button>
+      <span id="csFetchStat" style="font-size:11px;color:var(--ink3)">内置节点库 ${CS_SYNC.rows.length} 条${src?'':' · 未匹配清单'}</span>
+    </div>
+    <div class="im-table-wrap" style="max-height:46vh;overflow:auto"><table class="tbl">
+      <thead><tr><th></th><th>节点名称（可改）</th><th>日期 / DDL（可改）</th><th>来源</th><th>依据</th></tr></thead>
+      <tbody id="csRows">${CS_SYNC.rows.map(csRowHTML).join('')||'<tr><td colspan="5" style="text-align:center;color:var(--ink3);padding:16px">暂无候选节点，点「在线抓取官网」或手动添加节点</td></tr>'}</tbody>
+    </table></div>
+  </div>`;
+  openModal('同步官方节点 · '+comp.name,bodyHtml,[
+    {t:'取消',cls:'btn-ghost',fn:closeModal},
+    {t:'一键同步全部赛事',cls:'btn-ghost',fn:()=>csSyncAll()},
+    {t:'采纳到当前赛事',cls:'btn-primary',fn:()=>csCommit()}
+  ],{wide:true});
+}
+async function csOnlineFetch(){
+  const stat=$('#csFetchStat'),btn=$('#csFetch'); if(!stat)return;
+  const urls=($('#csUrls')?.value||'').split(/\r?\n/).map(x=>x.trim()).filter(u=>/^https?:\/\//i.test(u)).slice(0,2);
+  if(!urls.length){stat.textContent='请先填写至少一个官网网址';return;}
+  if(btn){btn.disabled=true;btn.textContent='抓取中…';}
+  let added=0;
+  for(const u of urls){
+    stat.textContent='正在抓取 '+u.slice(0,52)+' …';
+    const txt=await csFetchText(u);
+    const hits=txt?csExtractDates(txt,u):[];
+    hits.forEach(h=>{ if(CS_SYNC.rows.some(r=>r.date===h.date&&r.n===h.n))return; CS_SYNC.rows.push(h);added++; });
+  }
+  const tb=$('#csRows');
+  if(tb){
+    tb.querySelectorAll('tr[data-csrow]').forEach(tr=>{
+      const i=+tr.dataset.csrow;
+      tr.querySelector('.cs-name').value=CS_SYNC.rows[i]?.n||'';
+      tr.querySelector('.cs-date').value=CS_SYNC.rows[i]?.date||'';
+      tr.querySelector('.cs-pick').checked=!!CS_SYNC.rows[i]?.date;
+    });
+    for(let i=tb.querySelectorAll('tr[data-csrow]').length;i<CS_SYNC.rows.length;i++)tb.insertAdjacentHTML('beforeend',csRowHTML(CS_SYNC.rows[i],i));
+  }
+  stat.textContent=added?`新增 ${added} 条候选`:'在线抓取未取到日期';
+  if(btn){btn.disabled=false;btn.textContent='在线抓取官网';}
+}
+function csCommit(){
+  const comp=compById(CS_SYNC.cid); if(!comp)return;
+  const trs=Array.from(document.querySelectorAll('#csRows tr[data-csrow]'));
+  let added=0;
+  trs.forEach(tr=>{
+    const ck=tr.querySelector('.cs-pick'); if(!ck||!ck.checked)return;
+    const name=tr.querySelector('.cs-name').value.trim(), date=tr.querySelector('.cs-date').value;
+    if(!name||!date)return;                       /* 未填日期的候选不入库 */
+    if(comp.nodes.some(x=>x.n===name&&x.date===date))return;
+    /* 同名待定节点：补上日期而非新增，避免重复 */
+    const blank=comp.nodes.find(x=>x.n===name&&!x.date);
+    if(blank){blank.date=date;blank.src=tr.dataset.src||'fetch';blank.syncedAt=today();blank.edited=true;added++;return;}
+    comp.nodes.push({n:name,date,done:false,auto:true,edited:true,
+      src:tr.dataset.src||'fetch',syncedAt:today()}); added++;
+  });
+  if(!added){toast('请勾选并填写日期后再采纳');return;}
+  comp.nodes.sort((a,b)=>String(a.date||'9999').localeCompare(String(b.date||'9999')));
+  comp.syncMeta=comp.syncMeta||{}; comp.syncMeta.lastSync=today();
+  save();closeModal();$('#content').innerHTML=renderEvents();bindPage();
+  toast(`已导入 ${added} 个官方节点，请在时间线上复核`);
+}
+function csSyncAll(){
+  let comps=0,nodes=0;
+  (state.competitions||[]).forEach(comp=>{
+    const src=csSourceOf(comp); if(!src)return;
+    let n=0;
+    (src.nodes||[]).filter(x=>(x.src==='verified'||x.src==='fetch')&&x.date).forEach(x=>{
+      if(comp.nodes.some(y=>y.n===x.n&&y.date===x.date))return;
+      comp.nodes.push({n:x.n,date:x.date,done:false,auto:true,edited:true,src:'verified',syncedAt:today()}); n++;
+    });
+    if(n){comp.nodes.sort((a,b)=>String(a.date||'9999').localeCompare(String(b.date||'9999')));
+      comp.syncMeta=comp.syncMeta||{};comp.syncMeta.lastSync=today();comps++;nodes+=n;}
+  });
+  save();closeModal();$('#content').innerHTML=renderEvents();bindPage();
+  toast(nodes?`已同步 ${comps} 个赛事、共 ${nodes} 个官网节点，请复核`:'暂无可同步的新节点（已全部同步或官网未取到确定日期）');
+}
+function csReviewNode(i){
+  const comp=compById(activeComp); if(!comp||!comp.nodes[i])return;
+  delete comp.nodes[i].review; save();
+  $('#content').innerHTML=renderEvents();bindPage();toast('已复核通过');
+}
+
+/* ============================================================
+   V30 数据缺口报告：抓不到的一律列出来 + 说明原因 + 交给用户确认
+   ============================================================ */
+let CS_GAPS=[], CS_GAP_FILTER='all';
+const CS_GAP_TYPES=[
+  ['all','全部'],['notpublished','官网未公布'],['blocked','反爬拦截'],
+  ['spa','SPA 动态'],['network','网络不可达'],['badurl','网址无效'],
+  ['archive','往届存档'],['rolling','滚动赛制'],['rule','规则待补']
+];
+function nodeSrcTip(n){
+  if(!n)return '';
+  if(!n.date)return n.reason||'该节点的官方 DDL 尚未取到';
+  if(n.src==='fetch')return '在线抓取 · 待复核｜依据：'+(n.evidence||'官网页面');
+  if(n.src==='verified')return '官网已核实日期';
+  if(n.edited)return '人工填写';
+  return '日期来源：'+(n.src||'未标注');
+}
+function compDataGaps(){
+  const out=[];
+  (state.competitions||[]).forEach(c=>{
+    (c.nodes||[]).forEach((n,i)=>{
+      if(n.date)return;
+      out.push({cid:c.id,comp:c.name,cat:c.catGroup||'',zone:n.zone||'',idx:i,
+        node:n.n,reason:n.reason||'未标注原因，需人工确认',site:n.site||'',
+        reasonType:n.reasonType||'notpublished',timeline:c.compTimeline||[],
+        cycle:c.cycle||'',candidates:n.candidates||[],kind:'node'});
+    });
+    if(!c.rules||c.rulesSrc==='pending') out.push({
+      cid:c.id,comp:c.name,cat:c.catGroup||'',zone:'',idx:-1,node:'赛事规则',
+      reason:c.rulesNote||'知识库暂无该赛事规则，需人工补录',
+      site:(c.websites||[])[0]?.url||'',cycle:c.cycle||'',candidates:[],
+      reasonType:'rule',timeline:c.compTimeline||[],kind:'rule'});
+  });
+  return out;
+}
+function csGapRows(){
+  return CS_GAPS.map((g,i)=>({g,i}))
+    .filter(p=>CS_GAP_FILTER==='all'||p.g.reasonType===CS_GAP_FILTER);
+}
+function csGapRowHTML(p){
+  const {g,i}=p;
+  const cand=(g.candidates||[]).map(c=>`<button class="btn btn-ghost btn-sm" data-gapadopt="${i}" data-gapdate="${saEsc(c.date)}" title="${saEsc(c.evidence||'官网页面出现的日期')}" style="padding:2px 7px;font-size:10.5px;margin:1px">${c.date}${c.suggest?' ★':''}</button>`).join('');
+  const ops=g.kind==='rule'
+    ? `<button class="btn btn-ghost btn-sm" data-gaprule="${saEsc(g.cid)}">编辑规则</button>`
+    : `<button class="btn btn-ghost btn-sm" data-gapedit="${i}">补 DDL</button>`;
+  /* 官网赛季时间线：只作信息展示，明确区分「举办期/暂定」与 DDL */
+  const tl=(g.timeline||[]).length
+    ? `<div style="margin-top:6px;padding-top:6px;border-top:1px dashed var(--line);font-size:10px;color:var(--ink2);line-height:1.65">
+         <span style="color:var(--brand);font-weight:600">官网时间线</span>　${g.timeline.map(t=>saEsc(t.label+' '+t.date)+(t.tentative?' <span style="color:var(--warn,#c47f17)">暂定</span>':'')).join(' · ')}
+       </div>` : '';
+  return `<tr>
+    <td style="min-width:120px"><b>${saEsc(g.comp)}</b>
+      <div class="ev2-sub">${saEsc(g.cat||'')}${g.zone?' · '+saEsc(g.zone):''}</div>
+      ${g.cycle?`<div class="ev2-sub">${saEsc(g.cycle)}</div>`:''}
+      ${g.site?`<a href="${saEsc(g.site)}" target="_blank" rel="noopener" style="font-size:10.5px">官网 ↗</a>`:''}</td>
+    <td style="min-width:120px">${saEsc(g.node)}</td>
+    <td style="font-size:11px;color:var(--ink2);line-height:1.5;min-width:210px">${saEsc(g.reason)}${tl}</td>
+    <td style="min-width:104px">${cand||'<span class="muted">—</span>'}</td>
+    <td>${ops}</td>
+  </tr>`;
+}
+function openDataGaps(){
+  CS_GAPS=compDataGaps();
+  const meta=state.compDataMeta||{}, al=state.autoSyncLog;
+  const counts={}; CS_GAPS.forEach(g=>{const t=g.reasonType||'notpublished';counts[t]=(counts[t]||0)+1;});
+  const filters=`<div style="display:flex;gap:5px;flex-wrap:wrap;margin:0 0 10px">${CS_GAP_TYPES.map(([k,label])=>{
+    const n=k==='all'?CS_GAPS.length:(counts[k]||0);
+    const on=CS_GAP_FILTER===k?'background:var(--brand);color:#fff;border-color:var(--brand)':'';
+    return `<button class="btn btn-ghost btn-sm" data-gapfilter="${k}" style="padding:3px 9px;font-size:10.5px;${on}">${label} ${n}</button>`;
+  }).join('')}</div>`;
+  const stat=`<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--ink2);margin:0 0 10px">
+    <span>快照 ${saEsc(meta.generatedAt||'—')}</span>
+    <span>已核实 ${meta.verified||0}</span><span>在线抓取 ${meta.fetched||0}</span>
+    <span>待确认 ${CS_GAPS.length}</span><span>抓取站点 ${meta.sitesFetched||0}</span>
+    ${al?`<span>浏览器在线同步：${al.ok?'可达':'不可达（'+saEsc(al.reason||'跨域限制')+'）'}</span>`:''}
+  </div>`;
+  const rows=csGapRows();
+  const empty=`<tr><td colspan="5" style="text-align:center;color:var(--ink3);padding:20px">${CS_GAPS.length?'该分类暂无缺口':'全部节点已补齐'}</td></tr>`;
+  const body=`<div class="dm-form">${stat}${filters}
+    <div class="im-table-wrap" style="max-height:58vh;overflow:auto"><table class="tbl">
+      <thead><tr><th>赛事</th><th>缺口项</th><th>原因</th><th>官网候选日期（点采纳）</th><th>操作</th></tr></thead>
+      <tbody>${rows.map(csGapRowHTML).join('')||empty}</tbody>
+    </table></div></div>`;
+  openModal('数据缺口 · '+CS_GAPS.length+' 项待确认',body,[
+    {t:'导出清单 CSV',cls:'btn-ghost',fn:()=>csExportGaps()},
+    {t:'关闭',cls:'btn-primary',fn:closeModal}
+  ],{wide:true});
+}
+function csAdoptCandidate(i,date){
+  const g=CS_GAPS[i]; if(!g||g.kind!=='node')return;
+  const c=compById(g.cid); if(!c||!c.nodes[g.idx])return;
+  const n=c.nodes[g.idx];
+  n.date=date; n.src='manual'; n.edited=true; n.reason=''; n.syncedAt=today();
+  delete n.candidates;
+  c.nodes.sort((a,b)=>String(a.date||'9999').localeCompare(String(b.date||'9999')));
+  save();
+  $('#content').innerHTML=renderEvents();bindPage();
+  openDataGaps();
+  toast('已采纳 '+date+'，可在时间线上继续编辑');
+}
+function csGapEdit(i){
+  const g=CS_GAPS[i]; if(!g)return;
+  if(g.kind==='rule'){ activeComp=g.cid; openCompInfo(); return; }
+  activeComp=g.cid; closeModal();
+  $('#content').innerHTML=renderEvents();bindPage();
+  openNodeEditor(g.idx);
+}
+function csGapRule(cid){ activeComp=cid; openCompInfo(); }
+function csExportGaps(){
+  const head=['赛事','类别','赛区','缺口项','原因分类','原因','官网','赛季周期','官网时间线','候选日期'];
+  const esc=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  const rows=csGapRows().map(({g})=>[g.comp,g.cat,g.zone,g.node,
+    (CS_GAP_TYPES.find(t=>t[0]===g.reasonType)||[])[1]||g.reasonType,
+    g.reason,g.site,g.cycle,
+    (g.timeline||[]).map(t=>t.label+' '+t.date+(t.tentative?'(暂定)':'')).join(' / '),
+    (g.candidates||[]).map(c=>c.date+(c.suggest?'★':'')).join(' / ')]);
+  const csv='\uFEFF'+[head,...rows].map(r=>r.map(esc).join(',')).join('\r\n');
+  const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download=`赛事数据缺口清单_${today()}.csv`;document.body.appendChild(a);a.click();
+  document.body.removeChild(a);setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  toast(`已导出 ${rows.length} 条待确认项`);
+}
+/* 浏览器端低频增量探测：每天一次、只试 2 个站点、失败只记原因不阻塞。
+   浏览器受同源策略限制，真正可靠的抓取由离线脚本 tools/refresh-comp-sources.js 完成。 */
+async function csAutoSync(){
+  const KEY='thinker_cs_autosync_v1';
+  try{ if(localStorage.getItem(KEY)===today())return; localStorage.setItem(KEY,today()); }
+  catch(e){ return; }
+  const urls=[...new Set(compDataGaps().filter(g=>g.kind==='node'&&g.site)
+    .map(g=>g.site))].filter(u=>/^https?:\/\//i.test(u)).slice(0,2);
+  let ok=0,reason='';
+  for(const u of urls){
+    try{
+      const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),4500);
+      const r=await fetch('https://r.jina.ai/'+u,{signal:ctl.signal});clearTimeout(tm);
+      if(r.ok){const t=await r.text();if(t&&t.length>300)ok++;else reason='代理返回空内容';}
+      else reason='代理 HTTP '+r.status;
+    }catch(e){ reason='浏览器跨域 / 代理不可达'; }
+  }
+  state.autoSyncLog={at:today(),ok,fail:urls.length-ok,reason:ok?'':reason};
+  save();
+}
+
+/* ================= V27 错题本：识别批改勾叉 → 自动切出错题 → 导出错题集 / 复习资料 ================= */
+/* 题图存 IndexedDB（localStorage 只放元数据，避开 5MB 配额） */
+let _wrDbP=null;
+function wrDB(){
+  if(_wrDbP)return _wrDbP;
+  _wrDbP=new Promise((res,rej)=>{
+    let r;try{r=indexedDB.open('thinker_wrongs',1);}catch(e){rej(e);return;}
+    r.onupgradeneeded=()=>{const db=r.result;if(!db.objectStoreNames.contains('img'))db.createObjectStore('img',{keyPath:'id'});};
+    r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);
+  });
+  return _wrDbP;
+}
+function wrReq(rw,fn){
+  return new Promise(async(res,rej)=>{
+    try{
+      const db=await wrDB(),tx=db.transaction('img',rw?'readwrite':'readonly'),st=tx.objectStore('img');
+      const rq=fn(st); tx.oncomplete=()=>res(rq?rq.result:null); tx.onerror=()=>rej(tx.error);
+    }catch(e){rej(e);}
+  });
+}
+async function wrPut(id,data){try{await wrReq(1,st=>st.put({id,data}));}catch(e){}}
+async function wrGet(id){try{return await wrReq(0,st=>st.get(id));}catch(e){return null;}}
+async function wrDel(id){try{await wrReq(1,st=>st.delete(id));}catch(e){}}
+function wrEsc(v){return saEsc(v);}
+
+/* pdf.js 按需加载（cdnjs），解析文字层做切题；拍照件走手选框 */
+const WR_PDF_CDN='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+let _wrPdfP=null;
+function wrLoadPdf(){
+  if(_wrPdfP)return _wrPdfP;
+  _wrPdfP=new Promise((res,rej)=>{
+    const ok=()=>{try{window.pdfjsLib.GlobalWorkerOptions.workerSrc=WR_PDF_CDN+'pdf.worker.min.js';res(window.pdfjsLib);}catch(e){rej(e);}};
+    if(window.pdfjsLib)return ok();
+    const sc=document.createElement('script');sc.src=WR_PDF_CDN+'pdf.min.js';
+    sc.onload=ok;sc.onerror=()=>{_wrPdfP=null;rej(new Error('PDF 解析组件加载失败，请检查网络'));};
+    document.head.appendChild(sc);
+  });
+  return _wrPdfP;
+}
+
+/* ---- 卷面 → 页面对象 ---- */
+async function wrPageFromPdf(page,no){
+  const S=2, vp=page.getViewport({scale:S});
+  const cv=document.createElement('canvas'); cv.width=Math.round(vp.width); cv.height=Math.round(vp.height);
+  await page.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;
+  let tc=null; try{ tc=await page.getTextContent(); }catch(e){}
+  const a=wrAnalyze(cv,tc,S);
+  return {kind:'pdf',no,cv,w:cv.width,h:cv.height,boxes:a.boxes,marks:a.marks,frames:a.frames,anchors:a.anchors,mode:a.mode,tone:a.tone,picks:[],manual:[]};
+}
+function wrPageFromImage(file,no){
+  return new Promise(res=>{
+    const img=new Image();
+    img.onload=()=>{
+      const cap=1800, s=Math.min(1,cap/img.width);
+      const cv=document.createElement('canvas');
+      cv.width=Math.round(img.width*s); cv.height=Math.round(img.height*s);
+      const x=cv.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,cv.width,cv.height);
+      x.drawImage(img,0,0,cv.width,cv.height);
+      const a=wrAnalyze(cv,null,1);
+      res({kind:'img',no,cv,w:cv.width,h:cv.height,boxes:a.boxes,marks:a.marks,frames:a.frames,anchors:a.anchors,mode:a.mode,tone:a.tone,picks:[],manual:[]});
+    };
+    img.onerror=()=>res(null);
+    img.src=URL.createObjectURL(file);
+  });
+}
+function wrCrop(cv,rect,maxW){
+  const s=Math.min(1,(maxW||1200)/rect.w);
+  const c=document.createElement('canvas');
+  c.width=Math.max(1,Math.round(rect.w*s)); c.height=Math.max(1,Math.round(rect.h*s));
+  const x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height);
+  x.drawImage(cv,rect.x,rect.y,rect.w,rect.h,0,0,c.width,c.height);
+  return c.toDataURL('image/jpeg',0.86);
+}
+
+/* ---- 录入工作台 ---- */
+let WR_WB=null;
+function wrKpOptions(){
+  const set=new Set(['计算','方程与不等式','函数与图像','几何证明','概率统计','阅读理解','文言文','语法与写作','力学','电学','化学方程式','实验探究']);
+  (state.students||[]).forEach(s=>(s.wrongs||[]).forEach(w=>{if(w.kp&&w.kp!=='未分类')set.add(w.kp);}));
+  return [...set];
+}
+function openWrongWorkbench(s){
+  WR_WB={sid:s.id,src:'',srcName:'',fromHomework:false,pages:[],ansPages:[]};
+  openModal('导入批改卷 · '+s.name,`<div class="wr-wb">
+    <div class="wr-wb-main">
+      <div class="wr-wb-bar">
+        <label class="btn btn-primary btn-sm">选择批改后的作业<input type="file" id="wrFile" accept="application/pdf,image/*" multiple hidden></label>
+        <label class="btn btn-ghost btn-sm">答案卷<input type="file" id="wrAnsFile" accept="application/pdf,image/*" multiple hidden></label>
+        <select id="wrRule" class="wr-sel"><option value="auto">自动判错</option><option value="frame">红框即错</option><option value="x">有叉即错</option><option value="v">有勾即对</option><option value="all">全部标为错</option></select>
+        <span class="wr-wb-stat" id="wrWbStat"></span>
+      </div>
+      <div class="wr-pages" id="wrPages"><div class="wr-side-empty">尚未导入卷子</div></div>
+    </div>
+    <div class="wr-wb-side">
+      <div class="wr-side-head">识别为错题 <b id="wrPickN">0</b></div>
+      <div class="wr-side-list" id="wrSide"></div>
+    </div>
+  </div>`,[{t:'取消',cls:'btn-ghost',fn:()=>{WR_WB=null;closeModal();}},{t:'确认入库',cls:'btn-primary',fn:wrCommit}],{wide:true});
+  $('#wrFile').onchange=e=>wrIngest(e.target.files,false);
+  $('#wrAnsFile').onchange=e=>wrIngest(e.target.files,true);
+  $('#wrRule').onchange=()=>{ (WR_WB.pages||[]).forEach(p=>wrAutoMark(p)); wrSyncSide(); };
+  wrSyncSide();
+}
+async function wrIngest(files,isAns){
+  const arr=[...files].filter(Boolean); if(!arr.length||!WR_WB)return;
+  const stat=$('#wrWbStat');
+  if(stat)stat.textContent='解析中…';
+  try{
+    for(const f of arr){
+      const isPdf=f.type==='application/pdf'||/\.pdf$/i.test(f.name);
+      if(isPdf){
+        const pdfjs=await wrLoadPdf();
+        const doc=await pdfjs.getDocument({data:await f.arrayBuffer()}).promise;
+        for(let i=1;i<=doc.numPages;i++){
+          const pg=await doc.getPage(i);
+          const data=await wrPageFromPdf(pg,i);
+          if(isAns){WR_WB.ansPages.push(data);continue;}
+          WR_WB.pages.push(data); wrMountPage(data);
+        }
+      }else if(/^image\//i.test(f.type)){
+        const data=await wrPageFromImage(f,(WR_WB.pages.length||0)+(WR_WB.ansPages.length||0)+1);
+        if(!data)continue;
+        if(isAns){WR_WB.ansPages.push(data);continue;}
+        data.no=WR_WB.pages.length+1;
+        WR_WB.pages.push(data); wrMountPage(data);
+      }
+      if(!isAns&&!WR_WB.src){
+        WR_WB.src=f.name.replace(/\.(pdf|jpe?g|png|webp)$/i,'');
+        WR_WB.srcName=f.name;
+        saFileCache.set('local://'+f.name,f);
+      }
+    }
+  }catch(err){ toast(err.message||'卷子解析失败'); }
+  if(stat)stat.textContent='';
+  wrSyncSide();
+}
+function wrMountPage(p){
+  const box=$('#wrPages'); if(!box)return;
+  const ph=box.querySelector('.wr-side-empty'); if(ph)ph.remove();
+  if(!box.querySelector('.wr-page'))box.innerHTML='';
+  const el=document.createElement('div');
+  el.className='wr-page'; el.dataset.page=p.no; el.style.aspectRatio=`${p.w} / ${p.h}`;
+  p.cv.className='wr-cv'; el.appendChild(p.cv);
+  p.boxes.forEach((b,bi)=>{
+    const d=document.createElement('div');
+    d.className='wr-box'; d.dataset.wrbox=`${p.no}|${bi}`;
+    d.style.cssText=`left:${b.x/p.w*100}%;top:${b.y/p.h*100}%;width:${b.w/p.w*100}%;height:${b.h/p.h*100}%`;
+    d.innerHTML=`<i>${wrEsc(String(b.no||bi+1))}</i>`;
+    el.appendChild(d);
+  });
+  p.marks.forEach(m=>{
+    const d=document.createElement('span');
+    if(m.shape==='frame'){
+      d.className='wr-mk frame';
+      d.style.cssText=`left:${(m.x/p.w*100).toFixed(2)}%;top:${(m.y/p.h*100).toFixed(2)}%;width:${(m.w/p.w*100).toFixed(2)}%;height:${(m.h/p.h*100).toFixed(2)}%`;
+    }else{
+      d.className='wr-mk '+(m.shape==='v'?'v':(m.shape==='x'?'x':'q'));
+      d.style.cssText=`left:${(m.cx/p.w*100).toFixed(2)}%;top:${(m.cy/p.h*100).toFixed(2)}%`;
+    }
+    el.appendChild(d);
+  });
+  if(!p.boxes.length)wrDragBox(el,p);
+  box.appendChild(el);
+  wrAutoMark(p);
+}
+function wrAutoMark(p){
+  if(!p.boxes.length)return;
+  const rule=($('#wrRule')||{}).value||'auto';
+  if(p.frames&&p.frames.length&&(rule==='frame'||(rule==='auto'&&p.mode==='frame'))){
+    const hit=new Array(p.boxes.length).fill(false);
+    p.frames.forEach(f=>{
+      let best=-1,bestA=1e18;
+      p.boxes.forEach((b,bi)=>{
+        if(f.cx>=b.x&&f.cx<=b.x+b.w&&f.cy>=b.y&&f.cy<=b.y+b.h){
+          const a=b.w*b.h;if(a<bestA){bestA=a;best=bi;}
+        }
+      });
+      if(best<0){
+        let bd=1e18;
+        p.boxes.forEach((b,bi)=>{const q=Math.abs(f.cy-(b.y+b.h/2));if(q<bd){bd=q;best=bi;}});
+      }
+      if(best>=0)hit[best]=true;
+    });
+    p.picks=hit.map(bad=>({bad,v:0,x:bad?1:0,kp:''}));
+    wrRefreshPage(p);return;
+  }
+  const hit=p.boxes.map(()=>({v:0,x:0}));
+  p.marks.forEach(m=>{
+    let best=-1,bestA=1e18;
+    p.boxes.forEach((b,bi)=>{
+      const padX=b.w*0.08,padY=b.h*0.12;
+      if(m.cx>=b.x-padX&&m.cx<=b.x+b.w+padX&&m.cy>=b.y-padY&&m.cy<=b.y+b.h+padY){
+        const a=b.w*b.h; if(a<bestA){bestA=a;best=bi;}
+      }
+    });
+    if(best<0)return;
+    if(m.shape==='v')hit[best].v++; else hit[best].x++;
+  });
+  const anyX=p.marks.filter(m=>m.shape!=='v').length;
+  p.picks=p.boxes.map((b,bi)=>{
+    const t=hit[bi];
+    let bad;
+    if(rule==='all')bad=true;
+    else if(rule==='v')bad=t.v===0;
+    else if(rule==='x')bad=t.x>0;
+    else bad=anyX>0?(t.x>0):(t.v===0);
+    return {bad,v:t.v,x:t.x,kp:''};
+  });
+  wrRefreshPage(p);
+}
+function wrRefreshPage(p){
+  const el=document.querySelector(`.wr-page[data-page="${p.no}"]`); if(!el)return;
+  Array.from(el.querySelectorAll('.wr-box[data-wrbox]')).forEach(d=>{
+    const bi=Number(d.dataset.wrbox.split('|')[1]);
+    const st=(p.picks||[])[bi];
+    d.classList.toggle('bad',!!(st&&st.bad));
+  });
+  Array.from(el.querySelectorAll('.wr-box-manual')).forEach(d=>d.remove());
+  (p.manual||[]).forEach((m,mi)=>{
+    const d=document.createElement('div');
+    d.className='wr-box bad wr-box-manual'; d.dataset.wrmanual=`${p.no}|${mi}`;
+    d.style.cssText=`left:${m.rect.x/p.w*100}%;top:${m.rect.y/p.h*100}%;width:${m.rect.w/p.w*100}%;height:${m.rect.h/p.h*100}%`;
+    el.appendChild(d);
+  });
+}
+function wrDragBox(el,p){
+  let st=null,g=null;
+  const pos=e=>{const r=el.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top,r};};
+  el.addEventListener('pointerdown',e=>{
+    if(e.target.closest('.wr-box'))return;
+    st=pos(e); g=document.createElement('div'); g.className='wr-ghost'; el.appendChild(g);
+    try{el.setPointerCapture(e.pointerId);}catch(err){}
+  });
+  el.addEventListener('pointermove',e=>{
+    if(!st||!g)return;
+    const q=pos(e), x=Math.min(st.x,q.x), y=Math.min(st.y,q.y);
+    g.style.cssText=`left:${x}px;top:${y}px;width:${Math.abs(q.x-st.x)}px;height:${Math.abs(q.y-st.y)}px`;
+  });
+  el.addEventListener('pointerup',e=>{
+    if(!st)return;
+    const q=pos(e), w=Math.abs(q.x-st.x), h=Math.abs(q.y-st.y), x=Math.min(st.x,q.x), y=Math.min(st.y,q.y);
+    st=null; if(g){g.remove();g=null;}
+    if(w<16||h<16)return;
+    p.manual=p.manual||[];
+    p.manual.push({page:p.no,rect:{x:x/q.r.width*p.w,y:y/q.r.height*p.h,w:w/q.r.width*p.w,h:h/q.r.height*p.h},kp:'',no:''});
+    wrRefreshPage(p); wrSyncSide();
+  });
+}
+function wrAllPicks(){
+  const out=[];
+  ((WR_WB&&WR_WB.pages)||[]).forEach(p=>{
+    (p.boxes||[]).forEach((b,bi)=>{
+      const s=(p.picks||[])[bi];
+      if(s&&s.bad)out.push({page:p.no,bi,rect:{x:b.x,y:b.y,w:b.w,h:b.h},no:b.no,kp:s.kp||''});
+    });
+    (p.manual||[]).forEach(m=>out.push({page:p.no,bi:-1,rect:m.rect,no:'',kp:m.kp||'',manual:true}));
+  });
+  return out;
+}
+function wrPickRef(i){ return wrAllPicks()[i]||null; }
+function wrSyncSide(){
+  const list=wrAllPicks();
+  const n=$('#wrPickN'); if(n)n.textContent=list.length;
+  const box=$('#wrSide'); if(!box)return;
+  const tot=(WR_WB&&WR_WB.pages||[]).reduce((a,p)=>a+(p.boxes||[]).length,0);
+  const stat=$('#wrWbStat'); if(stat)stat.textContent=tot?`${tot} 道题`:'';
+  if(!list.length){box.innerHTML='<div class="wr-side-empty">未识别到错题</div>';return;}
+  box.innerHTML=list.map((it,i)=>{
+    const p=((WR_WB&&WR_WB.pages)||[]).find(x=>x.no===it.page);
+    const th=p?wrCrop(p.cv,it.rect,260):'';
+    return `<div class="wr-pick"><img src="${th}" alt="">
+      <div class="wr-pick-b"><input class="wr-kp" data-wrkp="${i}" value="${wrEsc(it.kp)}" placeholder="知识点" list="wrKpDl">
+      <span>${it.page?'第'+it.page+'页':''}${it.no?' · 第'+it.no+'题':''}${it.manual?' · 手选':''}</span></div>
+      <button class="wr-pick-x" data-wrunpick="${i}" title="移出">×</button></div>`;
+  }).join('')+`<datalist id="wrKpDl">${wrKpOptions().map(k=>`<option value="${wrEsc(k)}">`).join('')}</datalist>`;
+}
+function wrToggleBox(no,bi){
+  const p=((WR_WB&&WR_WB.pages)||[]).find(x=>x.no===Number(no)); if(!p)return;
+  const st=(p.picks||[])[Number(bi)]; if(!st)return;
+  st.bad=!st.bad; wrRefreshPage(p); wrSyncSide();
+}
+function wrUnpick(i){
+  const it=wrPickRef(i); if(!it)return;
+  const p=WR_WB.pages.find(x=>x.no===it.page); if(!p)return;
+  if(it.manual){ p.manual.splice(p.manual.findIndex(m=>m.rect===it.rect),1); }
+  else if(p.picks[it.bi]) p.picks[it.bi].bad=false;
+  wrRefreshPage(p); wrSyncSide();
+}
+function wrAnswerCrop(no){
+  for(const p of (WR_WB.ansPages||[])){
+    const b=(p.boxes||[]).find(x=>x.no&&no&&x.no===no);
+    if(b)return wrCrop(p.cv,b,1200);
+  }
+  return '';
+}
+async function wrCommit(){
+  if(!WR_WB)return;
+  const s=state.students.find(x=>x.id===WR_WB.sid);
+  const picks=wrAllPicks();
+  if(!s||!picks.length){toast('还没有识别到错题');return;}
+  s.wrongs=s.wrongs||[];
+  /* 从错题本直接导入的卷子，顺手归档进作业记录，避免同一份附件传两次 */
+  if(!WR_WB.fromHomework&&WR_WB.srcName){
+    s.homeworkFiles=s.homeworkFiles||[];
+    const nm=WR_WB.srcName;
+    if(!s.homeworkFiles.some(x=>x.name===nm&&x.date===today())){
+      const isImg=/\.(jpe?g|png|webp|gif)$/i.test(nm);
+      s.homeworkFiles.push({name:nm,topic:'批改卷',kind:isImg?'image':'doc',date:today(),eval:'',url:'local://'+nm});
+    }
+  }
+  let n=0;
+  for(const it of picks){
+    const p=WR_WB.pages.find(x=>x.no===it.page); if(!p)continue;
+    const id='wr'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+    await wrPut(id,wrCrop(p.cv,it.rect,1400));
+    let hasAns=false;
+    const ans=wrAnswerCrop(it.no);
+    if(ans){ await wrPut(id+'_a',ans); hasAns=true; }
+    s.wrongs.push({id,kp:it.kp||'未分类',src:WR_WB.src||'批改卷',date:today(),note:'',no:it.no||'',ans:hasAns});
+    n++;
+  }
+  save(); WR_WB=null; closeModal(); rerenderSATab(); toast(`已入库 ${n} 道错题`);
+}
+
+/* ---- 错题本面板 ---- */
+function saWrongs(s){
+  const list=(s.wrongs||[]).slice().reverse();
+  const kp=new Map();
+  list.forEach(w=>{const k=w.kp||'未分类';kp.set(k,(kp.get(k)||0)+1);});
+  const chips=[...kp.entries()].sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<span class="wr-chip">${wrEsc(k)}<i>${n}</i></span>`).join('');
+  const cards=list.map(w=>`<div class="wr-card" data-wr-open="${wrEsc(w.id)}">
+      <div class="wr-card-img"><img data-wr-img="${wrEsc(w.id)}" alt=""></div>
+      <div class="wr-card-meta"><b>${wrEsc(w.kp||'未分类')}</b><span>${wrEsc(w.src||'')}${w.date?' · '+fmtDate(w.date):''}</span></div>
+      <button class="wr-card-x" data-wr-del="${wrEsc(w.id)}" title="删除">×</button></div>`).join('');
+  return `<div class="sa-block">
+    <div class="sa-block-head"><span class="sa-block-title">错题本</span><span class="sa-tag soft">共 ${list.length} 题</span>
+      <button class="btn btn-primary btn-sm" data-wr-up>导入批改卷</button></div>
+    ${chips?`<div class="wr-chips">${chips}</div>`:''}
+    ${list.length?`<div class="wr-grid">${cards}</div>`:saEmpty('还没有错题记录')}
+    ${list.length?`<div class="wr-acts"><button class="btn btn-primary btn-sm" data-wr-export="book">导出错题集</button><button class="btn btn-ghost btn-sm" data-wr-export="review">导出复习资料</button></div>`:''}
+  </div>`;
+}
+async function wrHydrate(){
+  const imgs=$$('[data-wr-img]');
+  for(const el of imgs){
+    if(el.dataset.on)continue;
+    el.dataset.on='1';
+    const r=await wrGet(el.dataset.wrImg);
+    if(r&&r.data)el.src=r.data;
+  }
+}
+function openWrongEdit(id){
+  const s=state.students.find(x=>x.id===saStudentId); if(!s)return;
+  const w=(s.wrongs||[]).find(x=>x.id===id); if(!w)return;
+  openModal('错题详情',`<div class="wr-edit">
+    <div class="wr-edit-img"><img id="wrEditImg" alt=""><div class="wr-edit-ans"><span>正确答案 / 解析</span><img id="wrEditAns" alt=""></div></div>
+    <div class="wr-edit-form">
+      <label>知识点<input id="wrEditKp" value="${wrEsc(w.kp||'')}" list="wrKpDl2"></label>
+      <label>错因 / 提醒<textarea id="wrEditNote" rows="5">${wrEsc(w.note||'')}</textarea></label>
+      <div class="wr-edit-meta">来源：${wrEsc(w.src||'—')} · ${fmtDate(w.date)}${w.no?' · 第'+wrEsc(w.no)+'题':''}</div>
+      <datalist id="wrKpDl2">${wrKpOptions().map(k=>`<option value="${wrEsc(k)}">`).join('')}</datalist>
+    </div></div>`,[
+    {t:'删除',cls:'btn-ghost',fn:()=>{wrRemove(w.id);closeModal();}},
+    {t:'保存',cls:'btn-primary',fn:()=>{
+      w.kp=($('#wrEditKp').value||'').trim()||'未分类';
+      w.note=($('#wrEditNote').value||'').trim();
+      save();closeModal();rerenderSATab();toast('已保存');
+    }}
+  ],{wide:true});
+  wrGet(w.id).then(r=>{const el=$('#wrEditImg');if(el&&r&&r.data)el.src=r.data;});
+  if(w.ans)wrGet(w.id+'_a').then(r=>{const el=$('#wrEditAns');if(el&&r&&r.data)el.src=r.data;});
+}
+async function wrRemove(id){
+  const s=state.students.find(x=>x.id===saStudentId); if(!s)return;
+  s.wrongs=(s.wrongs||[]).filter(w=>w.id!==id);
+  await wrDel(id); await wrDel(id+'_a');
+  save(); rerenderSATab(); toast('已删除');
+}
+
+/* ---- 导出：错题集 / 复习资料（A4 打印版，可另存为 PDF） ---- */
+const WR_PRINT_CSS=`
+@page{size:A4;margin:13mm 11mm}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#1b2b23;margin:0;font-size:11px}
+.hdr{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #0f6b4d;padding-bottom:8px;margin-bottom:12px}
+h1{font-size:19px;margin:0 0 5px;letter-spacing:2px;color:#0f6b4d}
+.meta{font-size:10.5px;color:#5f7068}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.q{border:1px solid #d6e6dd;border-radius:7px;padding:7px 8px 8px;break-inside:avoid;page-break-inside:avoid}
+.q-h{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+.no{background:#0f6b4d;color:#fff;border-radius:4px;padding:1px 5px;font-size:9.5px;font-weight:600}
+.kp{background:#e6f3ec;color:#0f6b4d;border-radius:4px;padding:1px 6px;font-size:9.5px}
+.q-src{margin-left:auto;color:#93a29b;font-size:9px;max-width:45%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.q img{width:100%;display:block;border-radius:4px}
+.q-ph{color:#a8b6af;font-size:10px;padding:14px;text-align:center;border:1px dashed #dbe7e1;border-radius:4px}
+.q-ans{margin-top:6px;border-top:1px dashed #dfeae4;padding-top:5px}
+.q-ans span{display:block;color:#8a6a2e;font-size:9px;margin-bottom:3px}
+.q-note{margin-top:5px;color:#9b5443;font-size:9.5px}
+.rv-sum{margin-bottom:12px;border:1px solid #d6e6dd;border-radius:7px;overflow:hidden}
+.rv-sum table{width:100%;border-collapse:collapse}
+.rv-sum th{background:#f1f8f4;color:#0f6b4d;font-size:10px;text-align:left;padding:6px 9px;font-weight:600}
+.rv-sum td{padding:5px 9px;font-size:10px;border-top:1px solid #eef4f1}
+.sec{break-inside:avoid;page-break-inside:avoid;margin-bottom:13px}
+.sec-h{display:flex;align-items:baseline;gap:8px;border-left:3px solid #0f6b4d;padding-left:8px;margin-bottom:7px}
+.sec-h b{font-size:13px;color:#12483a}
+.sec-h span{font-size:10px;color:#7f8f88}
+.imgs{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.imgs img{width:100%;display:block;border:1px solid #e4eee8;border-radius:5px}
+.point{margin-top:7px;border:1px dashed #cfe0d7;border-radius:6px;padding:7px 9px;color:#41524b;font-size:10.5px;line-height:1.7}
+.point b{color:#0f6b4d}
+.point i{color:#9b5443;font-style:normal}
+`;
+function wrPrint(title,body){
+  const old=$('#wrPrint'); if(old)old.remove();
+  const host=document.createElement('div'); host.id='wrPrint'; host.className='wr-pv';
+  host.innerHTML=`<div class="wr-pv-bar"><b>${wrEsc(title)}</b><button class="btn btn-primary btn-sm" data-wr-pp>打印 / 另存为 PDF</button><button class="btn btn-ghost btn-sm" data-wr-pc>关闭</button></div><iframe class="wr-pv-frame"></iframe>`;
+  document.body.appendChild(host);
+  const f=$('iframe',host);
+  f.srcdoc=`<!DOCTYPE html><html><head><meta charset="utf-8"><style>${WR_PRINT_CSS}</style></head><body>${body}</body></html>`;
+  $('[data-wr-pc]',host).onclick=()=>host.remove();
+  $('[data-wr-pp]',host).onclick=()=>{ try{ f.contentWindow.focus(); f.contentWindow.print(); }catch(e){ toast('打印窗口被拦截'); } };
+}
+async function wrLoadImgs(list){
+  const map=new Map();
+  for(const w of list){
+    const r=await wrGet(w.id); if(r&&r.data)map.set(w.id,r.data);
+    if(w.ans){ const a=await wrGet(w.id+'_a'); if(a&&a.data)map.set(w.id+'_a',a.data); }
+  }
+  return map;
+}
+async function exportWrongBook(){
+  const s=state.students.find(x=>x.id===saStudentId); if(!s)return;
+  const list=(s.wrongs||[]).slice().sort((a,b)=>String(a.kp||'').localeCompare(String(b.kp||''),'zh-CN')||String(b.date).localeCompare(String(a.date)));
+  if(!list.length){toast('还没有错题');return;}
+  const map=await wrLoadImgs(list);
+  const cards=list.map((w,i)=>{
+    const img=map.get(w.id), ans=map.get(w.id+'_a');
+    return `<article class="q">
+      <div class="q-h"><span class="no">${String(i+1).padStart(2,'0')}</span><span class="kp">${wrEsc(w.kp||'未分类')}</span><span class="q-src">${wrEsc(w.src||'')}</span></div>
+      ${img?`<img src="${img}" alt="">`:'<div class="q-ph">题图缺失</div>'}
+      ${ans?`<div class="q-ans"><span>正确答案 / 解析</span><img src="${ans}" alt=""></div>`:''}
+      ${w.note?`<div class="q-note">错因：${wrEsc(w.note)}</div>`:''}
+    </article>`;
+  }).join('');
+  wrPrint('错题集 · '+s.name,`<div class="hdr"><div><h1>错题集</h1><div class="meta">${wrEsc(s.name)} · ${wrEsc(s.className||'')} · 共 ${list.length} 题</div></div><div class="meta">${today()}</div></div><div class="grid">${cards}</div>`);
+}
+async function exportWrongReview(){
+  const s=state.students.find(x=>x.id===saStudentId); if(!s)return;
+  const list=(s.wrongs||[]).slice();
+  if(!list.length){toast('还没有错题');return;}
+  const groups=new Map();
+  list.forEach(w=>{const k=w.kp||'未分类';if(!groups.has(k))groups.set(k,[]);groups.get(k).push(w);});
+  const order=[...groups.entries()].sort((a,b)=>b[1].length-a[1].length);
+  const map=await wrLoadImgs(list);
+  const sum=order.map(([k,arr],i)=>`<tr><td>${String(i+1).padStart(2,'0')}</td><td><b>${wrEsc(k)}</b></td><td>${arr.length}</td><td>${Math.round(arr.length/list.length*100)}%</td></tr>`).join('');
+  const secs=order.map(([k,arr],i)=>{
+    const imgs=arr.map(w=>map.get(w.id)?`<img src="${map.get(w.id)}" alt="">`:'').join('');
+    const notes=arr.map(w=>w.note).filter(Boolean);
+    return `<section class="sec">
+      <div class="sec-h"><b>${String(i+1).padStart(2,'0')} ${wrEsc(k)}</b><span>${arr.length} 道错题 · 建议重做</span></div>
+      <div class="imgs">${imgs}</div>
+      <div class="point">复习要点：先把这 ${arr.length} 道题遮住答案重做一遍，再对照下方错因逐条检查。<br>${notes.length?'<b>错因归纳：</b>'+notes.map(n=>wrEsc(n)).join('；'):'<b>错因归纳：</b>待补充'}</div>
+    </section>`;
+  }).join('');
+  wrPrint('知识点复习资料 · '+s.name,`<div class="hdr"><div><h1>知识点复习资料</h1><div class="meta">${wrEsc(s.name)} · ${wrEsc(s.className||'')} · 知识点 ${order.length} 个 · 错题 ${list.length} 道</div></div><div class="meta">${today()}</div></div>
+    <div class="rv-sum"><table><thead><tr><th>序号</th><th>知识点</th><th>错题数</th><th>占比</th></tr></thead><tbody>${sum}</tbody></table></div>${secs}`);
+}
+
+/* ---- 事件委托 ---- */
+document.addEventListener('click',e=>{
+  const up=e.target.closest('[data-wr-up]');
+  if(up){ const s=state.students.find(x=>x.id===saStudentId); if(s)openWrongWorkbench(s); return; }
+  const ex=e.target.closest('[data-wr-export]');
+  if(ex){ e.preventDefault(); (ex.dataset.wrExport==='book'?exportWrongBook():exportWrongReview()); return; }
+  const del=e.target.closest('[data-wr-del]');
+  if(del){ e.preventDefault(); e.stopPropagation(); wrRemove(del.dataset.wrDel); return; }
+  const op=e.target.closest('[data-wr-open]');
+  if(op){ openWrongEdit(op.dataset.wrOpen); return; }
+  const bx=e.target.closest('[data-wrbox]');
+  if(bx){ const [no,bi]=bx.dataset.wrbox.split('|'); wrToggleBox(no,bi); return; }
+  const un=e.target.closest('[data-wrunpick]');
+  if(un){ wrUnpick(Number(un.dataset.wrunpick)); return; }
+});
+document.addEventListener('input',e=>{
+  const kp=e.target.closest('[data-wrkp]');
+  if(!kp||!WR_WB)return;
+  const it=wrPickRef(Number(kp.dataset.wrkp)); if(!it)return;
+  const p=WR_WB.pages.find(x=>x.no===it.page); if(!p)return;
+  if(it.manual){ const m=p.manual.find(mm=>mm.rect===it.rect); if(m)m.kp=kp.value; }
+  else if(p.picks[it.bi]) p.picks[it.bi].kp=kp.value;
+});
